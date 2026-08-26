@@ -3416,7 +3416,7 @@ void displayProcess()
 {
     // Remove UA Anthem playing flag if anthem stopped
     if (uaAnthemPlaying) {
-        bool soundActive = (sound.soundSource == 0 && sound.isBuzzerPlaying()) ||
+        bool soundActive = (sound.isBuzzerEnabled() && sound.isBuzzerPlaying()) ||
                            (DFBackend::isDFPlayerSource(sound.soundSource) && sound.isDFPlayerPlaying());
         if (!soundActive) {
             uaAnthemPlaying = false;

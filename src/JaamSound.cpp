@@ -130,6 +130,8 @@ void JaamSound::resetDFPlayerState() {
     dfInitAttempted = false;
     dfBackend = DFBackend::NONE;
     dfMiniPlaying = false;
+    dfProPlayingCached = false;
+    dfProLastStateCheckAt = 0;
     dfTotalFiles = 0;
 }
 
@@ -143,6 +145,7 @@ void JaamSound::initDFPlayer(int backend) {
     dfSerial.end();
     delay(50);
     LOG.printf("[SOUND] rx, tx: %d, %d\n", dfRxPin, dfTxPin);
+    int initVol = expMap(volumeCurrent, 0, 100, 0, dfPlayerMaxVolume);
 
     if (backend == DFBackend::PRO) {
         LOG.printf("[SOUND] Init DFPlayer PRO\n");
@@ -171,7 +174,7 @@ void JaamSound::initDFPlayer(int backend) {
 
         dfplayerPro.setVol(0);
         dfplayerPro.switchFunction(dfplayerPro.MUSIC);
-        dfplayerPro.setVol(expMap(volumeCurrent, 0, 100, 0, dfPlayerMaxVolume));
+        dfplayerPro.setVol(initVol);
         dfplayerPro.setPlayMode(dfplayerPro.SINGLE);
         delay(500);
         dfplayerPro.setLED(false);
@@ -186,7 +189,7 @@ void JaamSound::initDFPlayer(int backend) {
         LOG.printf("[SOUND] DFPlayer Mini ready!\n");
         dfBackend = DFBackend::MINI;
 
-        dfplayerMini.volume(expMap(volumeCurrent, 0, 100, 0, dfPlayerMaxVolume));
+        dfplayerMini.volume(initVol);
         delay(200);
     } else {
         LOG.printf("[SOUND] Unknown DFPlayer backend: %d\n", backend);
@@ -201,7 +204,7 @@ void JaamSound::initDFPlayer(int backend) {
         // Захист від сміттєвого значення з getTotalFile()/readFileCounts() (глюк UART, пошкоджена
         // таблиця SD) - інакше tracks-dropdown у web UI намагається побудувати JsonArray на це число
         LOG.printf("[SOUND] DFPlayer files count %d exceeds trusted limit %d, clamping\n", dfTotalFiles, DF_MAX_TRUSTED_FILES_COUNT);
-        dfTotalFiles = DF_MAX_TRUSTED_FILES_COUNT;
+        dfTotalFiles = min(dfTotalFiles, DF_MAX_TRUSTED_FILES_COUNT);
     }
     LOG.printf("[SOUND] DFPlayer files found: %d\n", dfTotalFiles);
 }
@@ -274,7 +277,13 @@ bool JaamSound::isDFPlayerPlaying() {
         return false;
     }
     if (dfBackend == DFBackend::PRO) {
-        return dfplayerPro.isPlaying();
+        // isPlaying() блокуючий запит-відповідь по UART, тож троттлимо виклики так само, як MINI readState()
+        unsigned long now = millis();
+        if (now - dfProLastStateCheckAt >= DF_MINI_STATE_CHECK_INTERVAL_MS) {
+            dfProLastStateCheckAt = now;
+            dfProPlayingCached = dfplayerPro.isPlaying();
+        }
+        return dfProPlayingCached;
     }
     if (dfBackend == DFBackend::MINI) {
         // ponytail: no BUSY pin wired, relies on the module's unsolicited "play finished" notification;

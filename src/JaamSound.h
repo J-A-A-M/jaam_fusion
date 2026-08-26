@@ -54,6 +54,8 @@ class JaamSound {
         bool dfMiniPlaying;
         unsigned long dfMiniPlayStartedAt; // millis() коли стартував play() на MINI - для fallback-таймауту
         unsigned long dfMiniLastStateCheckAt; // millis() останньої readState() перевірки - троттлінг блокуючого запиту
+        bool dfProPlayingCached; // останній відомий результат dfplayerPro.isPlaying() - троттлінг блокуючого UART-запиту
+        unsigned long dfProLastStateCheckAt; // millis() останньої isPlaying() перевірки на PRO
         bool dfInitAttempted; // true, якщо initDFPlayer() вже викликався (щоб відрізнити "ще не пробували" від "не знайдено")
     #endif
         int buzzerPin;
@@ -76,6 +78,8 @@ class JaamSound {
             dfMiniPlaying(false),
             dfMiniPlayStartedAt(0),
             dfMiniLastStateCheckAt(0),
+            dfProPlayingCached(false),
+            dfProLastStateCheckAt(0),
             dfInitAttempted(false),
         #endif
             dfTotalFiles(0),
