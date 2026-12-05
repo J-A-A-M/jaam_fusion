@@ -24,6 +24,7 @@ jobs:
           TOKEN=$(curl -sf -X POST "$API/v1/auth/universal-auth/login" \
             --data-urlencode "clientId=$INFISICAL_CLIENT_ID" --data-urlencode "clientSecret=$INFISICAL_CLIENT_SECRET" | jq -r .accessToken)
           echo "::add-mask::$TOKEN"
+          WSID=$(curl -sf -H "Authorization: Bearer $TOKEN" "$API/v3/secrets/raw?workspaceSlug=$WS&environment=dev&secretPath=/github" | jq -r '.secrets[0].workspace')
           while IFS='|' read -r envslug folder key; do
             [ -z "$key" ] && continue
             val_var="S_$key"; val="${!val_var:-}"
@@ -36,8 +37,8 @@ jobs:
               echo "$envslug/$folder/$key: $st" | tee -a "$GITHUB_STEP_SUMMARY"; continue
             fi
             [ "$code" = 404 ] || { echo "::error::$envslug/$folder/$key: lookup returned $code"; exit 1; }
-            body=$(jq -n --arg ws "$WS" --arg e "$envslug" --arg p "/$folder" --arg v "$val" \
-              '{workspaceSlug:$ws, environment:$e, secretPath:$p, secretValue:$v, type:"shared"}')
+            body=$(jq -n --arg ws "$WSID" --arg e "$envslug" --arg p "/$folder" --arg v "$val" \
+              '{workspaceId:$ws, environment:$e, secretPath:$p, secretValue:$v, type:"shared"}')
             code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
               -d "$body" "$API/v3/secrets/raw/$key")
             [ "$code" = 200 ] || { echo "::error::$envslug/$folder/$key: create returned $code"; exit 1; }
