@@ -161,6 +161,9 @@ jobs:
         retention-days: 1
 
   release:
+    permissions:
+      contents: write
+      id-token: write # GEMINI_API_KEY from Infisical over OIDC
     name: 🚀 Release ${{ inputs.version }}
     needs: [prepare, build]
     runs-on: ubuntu-latest
@@ -281,10 +284,20 @@ jobs:
         echo "last_beta=${LAST_BETA_TAG}" >> $GITHUB_OUTPUT
         echo "✅ Збір beta release notes завершено"
 
+    - name: GEMINI_API_KEY from Infisical
+      uses: Infisical/secrets-action@d2e351f16c6ca20d17c85e6c992e04bdeb64e87d # v1.0.18
+      with:
+        method: oidc
+        identity-id: 39318f31-49ac-414b-b97c-5aae3268b97a
+        domain: https://eu.infisical.com
+        project-slug: jaam-server-z24-d
+        env-slug: dev
+        secret-path: /integrations
+
     - name: Generate changelog with AI
       id: changelog
       env:
-        GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        GEMINI_API_KEY: ${{ env.GEMINI_API_KEY }}
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       run: |
         VERSION="${{ inputs.version }}"
