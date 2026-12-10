@@ -83,15 +83,19 @@ for e in firmware firmware_esp32s3 firmware_esp32c3; do echo "$e: $($NM .pio/bui
 - Немає.
 
 ## Звіт implementer (заповнює implementer)
-- Коміти: `7b5fdd5` — Validate OTA image after first server frame, roll back otherwise (прошивка); `2f3c9af` — test_mode: write otafactory key so the factory release validates at once.
-- Критерії: 1 — зроблено (4 збірки exit 0, нових попереджень у змінених файлах немає); 2 — зроблено (приріст ≤ 516 Б); 3 — зроблено (один збіг у `src/JaamFusion.cpp:1041`); 4 — зроблено (`esp_ota_mark_app_valid_cancel_rollback` лише в `confirmOtaImage`, яка викликається з `initOtaRollback` (гілка factory) і `onMessageCallback` після перевірки типу); 5 — зроблено (`remove` без умови від стану образу; test_mode пише ключ після `prefs.clear()`); 6–9 — ручні, не виконувались.
-- Вивід команд (останні рядки): `firmware exit 0`, `firmware_esp32s3 exit 0`, `firmware_esp32c3 exit 0`, `test_mode_jaam3 exit 0`.
-- Розмір прошивки до → після (Flash, байт; RAM без змін в усіх env):
-  - firmware: 1562093 → 1562609 (+516)
-  - firmware_esp32s3: 1509349 → 1509829 (+480)
-  - firmware_esp32c3: 1558684 → 1559170 (+486)
-  - test_mode_jaam3: 1096513 → 1096529 (+16)
-- Не зроблено / ризики: `src/web_assets.h` був змінений ще до початку роботи (генерований, не мій; не закомічений). Ключ `otafactory` видаляється через `prefs.remove` до перевірки стану образу; якщо NVS недоступний, `isKey` поверне false і фабричний образ чекатиме кадр від сервера (відкат на test_mode можливий) — крайній випадок.
+- Коміти: `7b5fdd5` (прошивка, перша версія); `2f3c9af` (test_mode, перша версія); `0f32df7` — OTA rollback: extern C override, validate after frame is handled, key in ota namespace (повернення 1/3: пп. 1–4 зауважень).
+- Критерії: 1 — зроблено (4 env exit 0, 0 попереджень); 2 — зроблено (приріст ≤ 544 Б); 3 — зроблено (`extern "C" bool verifyRollbackLater()` один збіг у `src/JaamFusion.cpp`); 4 — зроблено (mark_valid лише в `confirmOtaImage`; її викликають `initOtaRollback` (factory) і `loop()` після `websocket.poll()` за `otaPendingVerify && otaFrameReceived`; прапорець кадру ставить `onMessageCallback` після перевірки типу; `otaPendingVerify` скидається лише за `ESP_OK`); 5 — зроблено (`ota`/`factory` видаляється безумовно; test_mode пише в окремий `Preferences` `ota`); 6–9 ручні, не виконувались.
+- nm (override працює, `T` замість `W`):
+  - firmware: `401bc7a4 T verifyRollbackLater`
+  - firmware_esp32s3: `420e90b8 T verifyRollbackLater`
+  - firmware_esp32c3: `42010d18 T verifyRollbackLater`
+- Вивід команд: `firmware exit 0`, `firmware_esp32s3 exit 0`, `firmware_esp32c3 exit 0`, `test_mode_jaam3 exit 0`.
+- Розмір Flash до → після (RAM без змін):
+  - firmware: 1562093 → 1562637 (+544)
+  - firmware_esp32s3: 1509349 → 1509869 (+520)
+  - firmware_esp32c3: 1558684 → 1559184 (+500)
+  - test_mode_jaam3: 1096513 → 1096645 (+132)
+- Не зроблено / ризики: `src/web_assets.h` після збірок повернено через `git checkout`. Якщо NVS недоступний, `isKey` дасть false, і фабричний образ чекатиме кадр від сервера (крайній випадок).
 
 ## Вердикт code-reviewer (заповнює code-reviewer)
 ВЕРДИКТ: ПОТРІБНІ ЗМІНИ
