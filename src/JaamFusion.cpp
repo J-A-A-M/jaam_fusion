@@ -10,6 +10,8 @@
 #include <NTPtime.h>
 
 #include <esp_system.h>
+#include <esp_ota_ops.h>
+#include <Preferences.h>
 #include <async.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -1035,6 +1037,43 @@ void analyzeAlertChanges(const std::vector<AlertDiff>& diffs) {
 
 }
 
+// Перевизначає слабку функцію arduino-esp32: образ валідується не в initArduino(), а після першого кадру від сервера
+bool verifyRollbackLater() { return true; }
+
+static bool otaPendingVerify = false;
+
+static void confirmOtaImage(const char* reason) {
+    otaPendingVerify = false;
+    esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
+    LOG.printf("[OTA] Image marked valid (%s): %s\n", reason, esp_err_to_name(err));
+}
+
+// Викликається в setup() після initSettings()
+static void initOtaRollback() {
+    // Ключ від test_mode: фабричний образ валідуємо одразу; видаляємо на кожному старті, щоб не послабити польове OTA
+    Preferences prefs;
+    prefs.begin("storage", false);
+    bool factory = prefs.isKey("otafactory");
+    if (factory) prefs.remove("otafactory");
+    prefs.end();
+
+    esp_ota_img_states_t state;
+    const esp_partition_t* other = esp_ota_get_next_update_partition(NULL);
+    if (other && esp_ota_get_state_partition(other, &state) == ESP_OK &&
+        (state == ESP_OTA_IMG_INVALID || state == ESP_OTA_IMG_ABORTED)) {
+        LOG.printf("[OTA] Previous update was rolled back\n");
+    }
+
+    if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY) {
+        if (factory) {
+            confirmOtaImage("factory");
+        } else {
+            otaPendingVerify = true;
+            LOG.printf("[OTA] New image pending verify, waiting for server data\n");
+        }
+    }
+}
+
 void onMessageCallback(WebsocketsMessage msg) {
     checkFreeHeap("Websockets onMessageCallback");
 
@@ -1064,6 +1103,8 @@ void onMessageCallback(WebsocketsMessage msg) {
         LOG.printf("[ERROR] message type unknown\n");
         return;
     }
+
+    if (otaPendingVerify) confirmOtaImage("server data");
 
     // ітератор по пакету
     uint8_t ledCount;
@@ -3720,6 +3761,8 @@ void setup() {
 
     initSettings();
     checkFreeHeap("settings initialization");
+
+    initOtaRollback();
 
     fwUpdate.setDisplay(&display);
     fwUpdate.setApi(&api);
