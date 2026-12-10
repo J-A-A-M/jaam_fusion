@@ -46,10 +46,10 @@ git diff develop -- .github/workflows/build.yml
 - Немає.
 
 ## Звіт implementer (заповнює implementer)
-- Коміти: 
-- Критерії: 
-- Вивід команд (останні рядки): 
-- Не зроблено / ризики: 
+- Коміти: `tests: make --ip optional, skip device tests without it`; `ci: add host-tests job`.
+- Критерії: 1-5 зроблено. 6 лишається людині (`gh pr checks`).
+- Вивід команд (останні рядки): чистий venv (pytest + `tools/factory/requirements.txt`): `52 passed` (1 backoff + 51 станції); `pytest tests -q` (з requests): `1 passed, 21 skipped`, 0 failed; `actionlint` без помилок; diff build.yml проти develop лише додає `host-tests`.
+- Не зроблено / ризики: локально Python 3.15, у CI 3.12. `tests/test_web_auth.py` імпортує `requests` на верхньому рівні, тож локальний `pytest tests` потребує `requests` (у CI не збирається).
 
 ## Вердикт code-reviewer (заповнює code-reviewer)
 -
