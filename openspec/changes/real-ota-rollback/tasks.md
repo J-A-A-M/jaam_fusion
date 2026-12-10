@@ -110,15 +110,14 @@ for e in firmware firmware_esp32s3 firmware_esp32c3; do echo "$e: $($NM .pio/bui
 Передати: security-reviewer (OTA; переміщення ключа — його знахідка)
 
 ## Вердикт verifier (заповнює verifier)
-ВЕРДИКТ: ПОВЕРНУТО (спроба 2/3) — один дефект у шляху помилки (нижче); критерії 1–5 виконані, виправлення мінімальне.
+ВЕРДИКТ: ПРИЙНЯТО (спроба 3/3; критерії 1–5; 6–9 потребують людини на стенді)
 Критерії:
-- [x] 1 — 4 збірки (firmware, s3, c3, test_mode_jaam3) exit 0 (/tmp/ota-rb/verify-*.log), `grep -ci warning` = 0 у кожному.
-- [x] 2 — Flash проти before: firmware +544, s3 +520, c3 +500, test_mode_jaam3 +132 Б (усі <= 2 КБ). RAM: firmware +8 Б, s3 +8 Б, c3 і test_mode без змін.
-- [x] 3 — `grep -rn verifyRollbackLater src test_mode` -> один збіг (JaamFusion.cpp, `extern "C"`, `return true`). nm firmware.elf: firmware `401bc7a4 T`, s3 `420e90b8 T`, c3 `42010d18 T` (riscv32 nm); не `W`, не mangled.
-- [x] 4 — `esp_ota_mark_app_valid_cancel_rollback` лише в `confirmOtaImage`; її викликають `initOtaRollback` (factory) і `loop()` після `websocket.poll()` за `otaPendingVerify && otaFrameReceived`; `otaFrameReceived = true` ставить `onMessageCallback` після перевірки len і типу; `otaPendingVerify = false` лише за `ESP_OK`.
-- [x] 5 — `ota`/`factory`: `isKey` + `remove` на старті безумовно (до перевірки стану образу); test_mode пише `putInt("factory",1)` у окремий `Preferences("ota")`, не в `storage`.
+- [x] 1 — 4 збірки (firmware, s3, c3, test_mode_jaam3) exit 0 (/tmp/ota-rb/verify-*.log), `grep -ci warning` = 0.
+- [x] 2 — Flash проти before: firmware +544, s3 +520, c3 +506, test_mode_jaam3 +132 Б (усі <= 2 КБ). RAM: firmware +8, s3 +8, c3 і test_mode без змін.
+- [x] 3 — один збіг `src/JaamFusion.cpp:1041` (`extern "C"`, `return true`); nm firmware.elf: firmware `401bc7a4 T`, s3 `420e90b8 T`, c3 `42010d18 T` (riscv32 nm).
+- [x] 4 — mark_valid лише в `confirmOtaImage` (:1047); виклики: :1070 (factory, старт) і :3892 (`loop()` після `websocket.poll()`, за `otaPendingVerify && otaFrameReceived`); прапорець ставить `onMessageCallback` (:1108) після перевірки len/типу; `otaPendingVerify = false` лише за ESP_OK (:1048).
+- [x] 5 — `ota`/`factory`: isKey+remove безумовно на старті (:1056–1058); test_mode.cpp:341–342 пише в окремий `Preferences("ota")`, не в `storage`.
 - [?] 6–9 — потрібна людина.
-Дефект (суперечить spec, вимога «спроба повториться на наступному кадрі»): `otaFrameReceived` ніколи не скидається. Якщо `esp_ota_mark_app_valid_cancel_rollback()` повертає помилку, `otaPendingVerify` лишається true, `otaFrameReceived` лишається true, тож `confirmOtaImage` викликається на кожній ітерації `loop()` (не на наступному кадрі) і щоразу пише `[OTA] Image marked valid (server data): <err>` — спам у лозі й зайві записи/спроби в otadata у щільному циклі. Виправлення: скидати `otaFrameReceived = false` у `loop()` перед/після виклику `confirmOtaImage` (або на початку `confirmOtaImage`); тоді повтор буде на наступному кадрі, як у spec. Альтернатива: змінити spec на «повтор на кожній ітерації», але це гірше через спам.
-Автор і трейлери: усі коміти ed9d9d9..67fcd10 — Vladyslav Heneraliuk <vladyslav.heneraliuk@gmail.com>, без Co-Authored-By/Claude (перевірено попередньою спробою; нові 0f32df7 і 67fcd10 перевіряти в code-reviewer не потрібно, але діф змін обмежений src/JaamFusion.cpp, test_mode/test_mode.cpp, openspec).
-Поза скоупом: немає; web_assets.h повернуто. Протокол не зачеплено.
-Для людини на стенді: кроки А–Г з брифу (особливо А з abort() у setup(), В без інтернету, Г фабрика).
+Дефект попередньої спроби закрито (5385997): `otaFrameReceived = false` скидається в `loop()` перед `confirmOtaImage` (:3891), тож за помилки mark_valid повтор буде на наступному кадрі, а не щоітерації, лог не спамиться; відповідає spec. Інших змін у коді немає (5385997 торкається лише JaamFusion.cpp і tasks.md).
+Автор: усі коміти a89aa0a..HEAD — Vladyslav Heneraliuk <vladyslav.heneraliuk@gmail.com>, без Co-Authored-By і згадок Claude. web_assets.h повернуто. Протокол не зачеплено.
+Для людини на стенді: кроки А–Г з брифу (А з abort() у setup(), В без інтернету, Г фабричний флоу).
