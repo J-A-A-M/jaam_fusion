@@ -7,7 +7,7 @@
 ## ADDED Requirements
 
 ### Requirement: New OTA image is validated by server data
-Образ у стані `ESP_OTA_IMG_PENDING_VERIFY` SHALL позначатися валідним лише після того, як перший валідний бінарний кадр від сервера даних (кадр відомого типу, довжина ≥ заголовка) повністю оброблено: валідація відбувається в `loop()` після повернення з `websocket.poll()`, а не в обробнику кадру. До цього моменту прошивка SHALL NOT викликати `esp_ota_mark_app_valid_cancel_rollback()`, а `initArduino()` SHALL NOT валідувати образ (перевизначено `extern "C" verifyRollbackLater()`; у `firmware.elf` символ сильний, `T`). Якщо `esp_ota_mark_app_valid_cancel_rollback()` повернула помилку, образ SHALL лишатися в очікуванні, і спроба повториться на наступному кадрі.
+Образ у стані `ESP_OTA_IMG_PENDING_VERIFY` SHALL позначатися валідним лише в `loop()` після того, як перший валідний бінарний кадр від сервера даних (відомого типу, довжина ≥ заголовка) повністю оброблено. До цього прошивка SHALL NOT викликати `esp_ota_mark_app_valid_cancel_rollback()`, а `initArduino()` SHALL NOT валідувати образ (перевизначено `extern "C" verifyRollbackLater()`).
 
 #### Scenario: Normal update
 - **WHEN** після OTA новий образ підключився до сервера й отримав initial-пакет `0xA1`
@@ -16,6 +16,14 @@
 #### Scenario: Frame processing crashes
 - **WHEN** новий образ отримав кадр, але падає під час його обробки
 - **THEN** образ ще не валідний, і після перезавантаження bootloader повертає попередню версію
+
+#### Scenario: Override is linked
+- **WHEN** зібрано `firmware`, `firmware_esp32s3` або `firmware_esp32c3`
+- **THEN** `nm firmware.elf` показує сильний символ `T verifyRollbackLater`, а не слабкий `W`
+
+#### Scenario: Validation write fails
+- **WHEN** `esp_ota_mark_app_valid_cancel_rollback()` повертає помилку
+- **THEN** образ лишається в очікуванні, і спроба повторюється на наступному кадрі, а не на кожній ітерації `loop()`
 
 #### Scenario: Image already valid
 - **WHEN** пристрій стартує з образу, який уже валідний або прошитий через serial

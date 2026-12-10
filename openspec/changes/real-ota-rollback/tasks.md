@@ -15,15 +15,15 @@
 
 ## Скоуп
 **Робимо:**
-1. `src/JaamFusion.cpp`: `#include <esp_ota_ops.h>`; глобальна `extern "C" bool verifyRollbackLater() { return true; }` з однорядковим коментарем «чому» (без `extern "C"` слабкий C-символ ядра не перевизначається).
-2. `src/JaamFusion.cpp`: функція, що викликається в `setup()` одразу після `initSettings()`:
+- [x] `src/JaamFusion.cpp`: `#include <esp_ota_ops.h>`; глобальна `extern "C" bool verifyRollbackLater() { return true; }` з однорядковим коментарем «чому» (без `extern "C"` слабкий C-символ ядра не перевизначається).
+- [x] `src/JaamFusion.cpp`: функція, що викликається в `setup()` одразу після `initSettings()`:
    - відкриває `Preferences` простору `ota`, читає й видаляє ключ `factory`, якщо він є (завжди, незалежно від стану образу);
    - якщо інший слот (`esp_ota_get_next_update_partition(NULL)`) у стані `ESP_OTA_IMG_INVALID` або `ESP_OTA_IMG_ABORTED` — лог `[OTA] Previous update was rolled back`;
    - якщо запущений слот у `ESP_OTA_IMG_PENDING_VERIFY`: при наявному `factory` — одразу валідує (`reason = "factory"`), інакше ставить `otaPendingVerify = true` і пише `[OTA] New image pending verify, waiting for server data`.
-3. `src/JaamFusion.cpp`: у `onMessageCallback()` одразу після успішної перевірки типу кадру лише ставиться прапорець «кадр отримано»; у `loop()` одразу після `websocket.poll()` — `if (otaPendingVerify && <кадр отримано>)` валідувати (`reason = "server data"`). Валідація: `esp_ota_mark_app_valid_cancel_rollback()`, лог `[OTA] Image marked valid (<reason>): <esp_err_to_name(err)>`, `otaPendingVerify = false` лише за `ESP_OK`.
-4. `test_mode/test_mode.cpp`: у `writeNvsDefaults()` записати `putInt("factory", 1)` в окремий простір `ota` (окремий `Preferences`), з коментарем, навіщо. Не в `storage`: туди без auth пише `/settings/restore`.
-5. Записати розміри Flash/RAM до і після для `firmware`, `firmware_esp32s3`, `firmware_esp32c3`, `test_mode_jaam3` у звіт нижче. Розміри «до» вже виміряно: `/tmp/ota-rb/before-*.log`.
-6. Коміти: один на логічний крок (прошивка; test_mode). Автор і комітер — `Vladyslav Heneraliuk <vladyslav.heneraliuk@gmail.com>` через `git -c user.name=... -c user.email=...`, без трейлерів співавторства й без згадок Claude Code.
+- [x] `src/JaamFusion.cpp`: у `onMessageCallback()` одразу після успішної перевірки типу кадру лише ставиться прапорець «кадр отримано»; у `loop()` одразу після `websocket.poll()` — `if (otaPendingVerify && <кадр отримано>)` валідувати (`reason = "server data"`). Валідація: `esp_ota_mark_app_valid_cancel_rollback()`, лог `[OTA] Image marked valid (<reason>): <esp_err_to_name(err)>`, `otaPendingVerify = false` лише за `ESP_OK`.
+- [x] `test_mode/test_mode.cpp`: у `writeNvsDefaults()` записати `putInt("factory", 1)` в окремий простір `ota` (окремий `Preferences`), з коментарем, навіщо. Не в `storage`: туди без auth пише `/settings/restore`.
+- [x] Записати розміри Flash/RAM до і після для `firmware`, `firmware_esp32s3`, `firmware_esp32c3`, `test_mode_jaam3` у звіт нижче. Розміри «до» вже виміряно: `/tmp/ota-rb/before-*.log`.
+- [x] Коміти: один на логічний крок (прошивка; test_mode). Автор і комітер — `Vladyslav Heneraliuk <vladyslav.heneraliuk@gmail.com>` через `git -c user.name=... -c user.email=...`, без трейлерів співавторства й без згадок Claude Code.
 
 **Не робимо (поза скоупом):**
 - запобіжник за часом, зміну `WS_REBOOT_TIME` чи ребутів Wi-Fi;
@@ -79,6 +79,12 @@ for e in firmware firmware_esp32s3 firmware_esp32c3; do echo "$e: $($NM .pio/bui
 2. У лозі першого старту релізу: `[OTA] Image marked valid (factory): ESP_OK`.
 3. Вимкнути живлення без доступу до сервера, увімкнути: працює реліз, не TEST MODE.
 
+## Перевірка на стенді (власник, до мерджу)
+- [ ] А. Зламаний образ (`abort()` у `setup()`) після OTA повертає попередню версію
+- [ ] Б. Нормальний образ пише `[OTA] Image marked valid (server data): ESP_OK` і лишається після ребута
+- [ ] В. Без інтернету після OTA — відкат через `WS_REBOOT_TIME`
+- [ ] Г. Фабричний флоу: `[OTA] Image marked valid (factory)`, після вимкнення живлення не TEST MODE
+
 ## Відкриті питання (для Opus або власника)
 - Немає.
 
@@ -121,3 +127,11 @@ for e in firmware firmware_esp32s3 firmware_esp32c3; do echo "$e: $($NM .pio/bui
 Дефект попередньої спроби закрито (5385997): `otaFrameReceived = false` скидається в `loop()` перед `confirmOtaImage` (:3891), тож за помилки mark_valid повтор буде на наступному кадрі, а не щоітерації, лог не спамиться; відповідає spec. Інших змін у коді немає (5385997 торкається лише JaamFusion.cpp і tasks.md).
 Автор: усі коміти a89aa0a..HEAD — Vladyslav Heneraliuk <vladyslav.heneraliuk@gmail.com>, без Co-Authored-By і згадок Claude. web_assets.h повернуто. Протокол не зачеплено.
 Для людини на стенді: кроки А–Г з брифу (А з abort() у setup(), В без інтернету, Г фабричний флоу).
+
+## Вердикт security-reviewer
+ВЕРДИКТ: ОК (повторне рев'ю, HEAD 5385997)
+- Перше рев'ю: Low — `/settings/restore` (без auth за замовчуванням) пише довільні ключі в NVS `storage`, тож ключ `otafactory` там дозволяв із LAN вимкнути відкат для наступного OTA. Закрито в 0f32df7: ключ перенесено в окремий простір `ota`/`factory`; усі шляхи запису налаштувань (`JaamSettings`, веб, API порту 81) жорстко прив'язані до `storage`, інші записи NVS — лише `wifi_nets` з фіксованими ключами.
+- Info: валідація після повернення обробника першого кадру відомого типу, не після успішного розбору тіла — сервер або MITM на `ws://` може провалідувати зламаний образ, але наслідок не гірший за базу (без відкату); шкідливий образ і так може провалідувати себе сам. Посилення — рішення власника.
+- Info: примусовий відкат повертає лише версію, що працювала до OTA; downgrade нижче неї неможливий; `esp_ota_mark_app_invalid_rollback_and_reboot` не викликається.
+- Info: нові лог-рядки секретів не містять.
+- Поза зміною (рішення власника): `update_firmware` на порту 81 без auth + `setInsecure()` + відсутність підпису образу; `restoreSettingsBackup()` пише довільні ключі в `storage` і логує їхні значення.
