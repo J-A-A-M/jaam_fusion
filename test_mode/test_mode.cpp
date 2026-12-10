@@ -340,6 +340,7 @@ static void writeNvsDefaults() {
     Preferences prefs;
     prefs.begin("storage", false);
     prefs.clear();
+    prefs.putInt("otafactory", 1);      // release validates its OTA image at once (no server on the factory network)
     prefs.putString("id", deviceId);    // device id
     prefs.putInt("hmd", cfg.home);      // home district
     if (cfg.wsHost.length() > 0) prefs.putString("wshost", cfg.wsHost);  // data server of the station's environment
