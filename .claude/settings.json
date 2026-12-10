@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(pio run -e:*)",
+      "Bash(python3 -m pytest:*)",
+      "Bash(black --line-length 120 --target-version py313:*)",
+      "Bash(ruff check:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr list:*)",
+      "Bash(gh run list:*)",
+      "Bash(gh run view:*)",
+      "Bash(gh release list:*)",
+      "Bash(gh release view:*)"
+    ],
+    "ask": [
+      "Bash(gh workflow run:*)"
+    ],
+    "deny": [
+      "Bash(gh release create:*)",
+      "Bash(gh release edit:*)",
+      "Bash(gh release delete:*)",
+      "Bash(gh release upload:*)",
+      "Bash(gh pr merge:*)",
+      "Bash(gh auth switch:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push origin develop:*)",
+      "Bash(git push origin main:*)",
+      "Bash(git push origin master:*)",
+      "Bash(esptool.py:*)",
+      "Bash(esptool:*)",
+      "Bash(ssh:*)",
+      "Bash(scp:*)",
+      "Bash(infisical:*)",
+      "Bash(docker push:*)",
+      "Bash(wrangler deploy:*)",
+      "Bash(npx wrangler deploy:*)",
+      "Bash(wrangler secret:*)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(~/.jaam_factory_dev.env)",
+      "Read(**/factory_reports/**)"
+    ]
+  },
+  "extraKnownMarketplaces": {
+    "jaam-ai": {
+      "source": {
+        "source": "github",
+        "repo": "J-A-A-M/jaam_ai"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "jaam-dev@jaam-ai": true
+  }
+}
