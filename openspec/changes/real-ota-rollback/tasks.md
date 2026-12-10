@@ -95,6 +95,7 @@ for e in firmware firmware_esp32s3 firmware_esp32c3; do echo "$e: $($NM .pio/bui
   - firmware_esp32s3: 1509349 → 1509869 (+520)
   - firmware_esp32c3: 1558684 → 1559184 (+500)
   - test_mode_jaam3: 1096513 → 1096645 (+132)
+- Повернення 2/3: у `loop()` `otaFrameReceived` скидається разом із викликом `confirmOtaImage` (повтор на наступному кадрі при помилці). Перезібрано `firmware`: exit 0, Flash 1562637 (без змін), `T verifyRollbackLater`.
 - Не зроблено / ризики: `src/web_assets.h` після збірок повернено через `git checkout`. Якщо NVS недоступний, `isKey` дасть false, і фабричний образ чекатиме кадр від сервера (крайній випадок).
 
 ## Вердикт code-reviewer (заповнює code-reviewer)

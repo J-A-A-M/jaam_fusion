@@ -3887,7 +3887,10 @@ void loop() {
     }
 #if !defined(TEST_ANIMATION)
     websocket.poll();
-    if (otaPendingVerify && otaFrameReceived) confirmOtaImage("server data");
+    if (otaPendingVerify && otaFrameReceived) {
+        otaFrameReceived = false;  // при помилці повтор на наступному кадрі
+        confirmOtaImage("server data");
+    }
 #endif
     animation.update();
     async.run();
