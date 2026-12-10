@@ -1,5 +1,10 @@
 # Tasks
 
+## Задачі
+- [x] 1.1 `tests/conftest.py`: `--ip` необов'язковий; `tests/test_web_auth.py` пропускається без `--ip`
+- [x] 1.2 `build.yml`: job `host-tests` на `ubuntu-latest` запускає `tests/test_ws_backoff.py` і `tools/factory`
+- [x] 1.3 Перевірка: 52 passed локально, `actionlint` чистий, job `host-tests` зелений у PR #108
+
 ## Контекст
 - **Зміна:** `add-ci-host-tests` — PR у jaam_fusion запускають хост-тести (backoff і фабрична станція) в CI, не потребуючи пристрою.
 - **Репо і гілка:** `jaam_fusion` — гілка `claude/ci-host-tests-fb0f9d`.
@@ -52,7 +57,7 @@ git diff develop -- .github/workflows/build.yml
 - Не зроблено / ризики: локально Python 3.15, у CI 3.12. `tests/test_web_auth.py` імпортує `requests` на верхньому рівні, тож локальний `pytest tests` потребує `requests` (у CI не збирається).
 
 ## Вердикт code-reviewer (заповнює code-reviewer)
--
+- МОЖНА МЕРДЖИТИ. Зауваження low: немає `cache: pip`, немає `permissions: contents: read`, версії залежностей не закріплені.
 
 ## Вердикт verifier (заповнює verifier)
--
+- ПРИЙНЯТО: `tests/test_ws_backoff.py` 1 passed, `tools/factory` 51 passed, `pytest tests` без `--ip` — 1 passed / 21 skipped, `actionlint` чистий, job `build` не змінений.
