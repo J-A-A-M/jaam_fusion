@@ -1,0 +1,94 @@
+# Бриф задачі
+
+## Контекст
+- **Зміна:** `real-ota-rollback` — після OTA новий образ стає валідним лише після першого кадру від сервера, інакше bootloader повертає попередню версію.
+- **Репо і гілка:** `jaam_fusion` — гілка `claude/ota-rollback-a405f4` (поточний worktree).
+- **Модель implementer:** Sonnet (усі рішення ухвалено в `design.md`).
+- **Зачеплено протокол / OTA / auth?** так, OTA → security-reviewer обов'язковий. Протокол не змінюється.
+- **Версії в полі, які не можна зламати:** fusion 5.0.x–5.1.3 і бети (оновлюються на цю версію й мають лишатися попереднім образом для відкату); фабричний флоу `tools/factory/factory_flash.py` + `test_mode`.
+
+## Що прочитати перед початком
+- `openspec/changes/real-ota-rollback/design.md`, `specs/ota-rollback/spec.md`
+- `src/JaamFusion.cpp` — `onMessageCallback()` (~р. 1038, перевірка типу кадру ~р. 1062), `setup()` (~р. 3708, `initSettings()`)
+- `test_mode/test_mode.cpp` — `writeNvsDefaults()` (~р. 337)
+- `$PLATFORMIO_CORE_DIR/packages/framework-arduinoespressif32/cores/esp32/esp32-hal-misc.c` р. 204–239 — як `initArduino()` валідує образ
+
+## Скоуп
+**Робимо:**
+1. `src/JaamFusion.cpp`: `#include <esp_ota_ops.h>`; глобальна `bool verifyRollbackLater() { return true; }` з однорядковим коментарем «чому».
+2. `src/JaamFusion.cpp`: функція, що викликається в `setup()` одразу після `initSettings()`:
+   - відкриває `Preferences` простору `storage`, читає й видаляє ключ `otafactory`, якщо він є (завжди, незалежно від стану образу);
+   - якщо інший слот (`esp_ota_get_next_update_partition(NULL)`) у стані `ESP_OTA_IMG_INVALID` або `ESP_OTA_IMG_ABORTED` — лог `[OTA] Previous update was rolled back`;
+   - якщо запущений слот у `ESP_OTA_IMG_PENDING_VERIFY`: при наявному `otafactory` — одразу валідує (`reason = "factory"`), інакше ставить `otaPendingVerify = true` і пише `[OTA] New image pending verify, waiting for server data`.
+3. `src/JaamFusion.cpp`: у `onMessageCallback()` одразу після успішної перевірки типу кадру — `if (otaPendingVerify)` валідувати (`reason = "server data"`). Валідація: `otaPendingVerify = false; esp_ota_mark_app_valid_cancel_rollback();` і лог `[OTA] Image marked valid (<reason>): <esp_err_to_name(err)>`.
+4. `test_mode/test_mode.cpp`: у `writeNvsDefaults()` після `prefs.clear()` — `prefs.putInt("otafactory", 1);` з коментарем, навіщо.
+5. Записати розміри Flash/RAM до і після для `firmware`, `firmware_esp32s3`, `firmware_esp32c3`, `test_mode_jaam3` у звіт нижче. Розміри «до» вже виміряно: `/tmp/ota-rb/before-*.log`.
+6. Коміти: один на логічний крок (прошивка; test_mode). Автор і комітер — `Vladyslav Heneraliuk <vladyslav.heneraliuk@gmail.com>` через `git -c user.name=... -c user.email=...`, без трейлерів співавторства й без згадок Claude Code.
+
+**Не робимо (поза скоупом):**
+- запобіжник за часом, зміну `WS_REBOOT_TIME` чи ребутів Wi-Fi;
+- зміни `JaamFirmwareUpdate`, протоколу, розмітки, bootloader-а, `platformio.ini`;
+- блокування повторного OTA на відкочену версію;
+- push і PR.
+
+## Критерії прийняття
+
+| # | Критерій | Як перевірити | Хто |
+|---|---|---|---|
+| 1 | Три релізні env і `test_mode_jaam3` збираються без нових попереджень у змінених файлах | команди нижче, exit 0 | verifier |
+| 2 | Flash кожного env зріс не більше ніж на 2 КБ проти «до» | порівняти рядки `Flash:` у `/tmp/ota-rb/before-*.log` і `after-*.log` | verifier |
+| 3 | `verifyRollbackLater` перевизначено лише в релізі й повертає `true` | `grep -rn verifyRollbackLater src test_mode` → один збіг у `src/JaamFusion.cpp` | verifier |
+| 4 | `esp_ota_mark_app_valid_cancel_rollback` викликається лише з функції валідації, а та — лише з `onMessageCallback` (після перевірки типу) і зі стартової перевірки (гілка `otafactory`) | `grep -n "esp_ota_mark_app_valid_cancel_rollback\|otaPendingVerify" src/JaamFusion.cpp` + читання коду | verifier |
+| 5 | Ключ `otafactory` видаляється на старті безумовно, а test_mode пише його після `prefs.clear()` | читання коду | verifier |
+| 6 | Зламаний образ після OTA повертає попередню версію | кроки ручної перевірки, А | людина |
+| 7 | Нормальний образ стає валідним після першого WS-з'єднання й лишається після ребута | кроки ручної перевірки, Б | людина |
+| 8 | Без інтернету новий образ відкочується через `WS_REBOOT_TIME`, а старий працює | кроки ручної перевірки, В | людина |
+| 9 | Пристрій із фабрики не відкочується на test_mode після вимкнення живлення | кроки ручної перевірки, Г | людина |
+
+## Команди перевірки
+```bash
+export PATH=$HOME/.platformio/penv/bin:/opt/homebrew/bin:$PATH PLATFORMIO_CORE_DIR=/tmp/pio-fusion
+for e in firmware firmware_esp32s3 firmware_esp32c3 test_mode_jaam3; do pio run -e $e > /tmp/ota-rb/after-$e.log 2>&1; echo "$e exit $?"; done
+for e in firmware firmware_esp32s3 firmware_esp32c3 test_mode_jaam3; do echo "$e"; grep -E "^(RAM|Flash):" /tmp/ota-rb/before-$e.log /tmp/ota-rb/after-$e.log; done
+grep -rn verifyRollbackLater src test_mode
+grep -n "esp_ota_mark_app_valid_cancel_rollback\|otaPendingVerify\|otafactory" src/JaamFusion.cpp test_mode/test_mode.cpp
+```
+
+## Кроки ручної перевірки на платі (власник)
+
+Підготовка: плата fusion (192.168.1.72), serial-монітор 115200. Базова версія — збірка з цієї гілки, прошита через serial (`pio run -e firmware -t upload`), щоб і попередній образ уже вмів писати рядок про відкат. Тестові образи публікуються на сервері оновлень у бета-каналі з версією, вищою за базову (наприклад, `5.1.4-b90`, `-b91`), канал плати — бета, оновлення запускається з веб-інтерфейсу.
+
+**А. Зламаний образ відкочується**
+1. Локально, не комітячи, додати `abort();` першим рядком `setup()`, `VERSION=5.1.4-b90`, зібрати й опублікувати в бета-каналі.
+2. Оновити плату на `5.1.4-b90`.
+3. Очікування: після OTA образ падає й перезавантажується; наступний старт — уже базова версія (`[INIT] Current firmware version` показує базову) і рядок `[OTA] Previous update was rolled back`. Мапа працює, дані надходять.
+
+**Б. Нормальний образ стає валідним**
+1. Опублікувати збірку цієї гілки без змін з `VERSION=5.1.4-b91` і оновити плату.
+2. Очікування: на старті `[OTA] New image pending verify, waiting for server data`, після підключення до сервера один раз `[OTA] Image marked valid (server data): ESP_OK`.
+3. Перезавантажити плату кнопкою або з веб-інтерфейсу: версія лишається `5.1.4-b91`, рядків `[OTA]` про очікування вже немає.
+
+**В. Немає інтернету після OTA**
+1. З базової версії запустити оновлення на `5.1.4-b91` і, щойно прогрес дійде до 100% («Перезавантаження..»), відрізати роутеру WAN (Wi-Fi лишається). Якщо сервер даних (`wshost`) і `update.jaam.net.ua` мають різні адреси, простіше заздалегідь заблокувати на роутері лише адресу сервера даних.
+2. Очікування: новий образ стартує, `[OTA] New image pending verify…`, кадрів немає; приблизно через 7 хв (`WS_REBOOT_TIME`) — `WS_REBOOT_TIME exceeded, will reboot`, після ребута — базова версія і `[OTA] Previous update was rolled back`. Повернути WAN: базова версія підключається, оновлення можна повторити.
+
+**Г. Фабричний флоу (за можливості, на станції)**
+1. Прошити плату станцією (`tools/factory/factory_flash.py`) з `test_mode`, зібраним із цієї гілки, дочекатися `FT:OTA OK`.
+2. У лозі першого старту релізу: `[OTA] Image marked valid (factory): ESP_OK`.
+3. Вимкнути живлення без доступу до сервера, увімкнути: працює реліз, не TEST MODE.
+
+## Відкриті питання (для Opus або власника)
+- Немає.
+
+## Звіт implementer (заповнює implementer)
+- Коміти:
+- Критерії:
+- Вивід команд (останні рядки):
+- Розмір прошивки до → після:
+- Не зроблено / ризики:
+
+## Вердикт code-reviewer (заповнює code-reviewer)
+-
+
+## Вердикт verifier (заповнює verifier)
+-
