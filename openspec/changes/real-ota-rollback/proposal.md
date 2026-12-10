@@ -6,11 +6,11 @@ Bootloader-и fusion (esp32, s3, c3) зібрано з `CONFIG_BOOTLOADER_APP_RO
 
 ## What Changes
 
-- Прошивка перевизначає `verifyRollbackLater()` → `true`: `initArduino()` більше не валідує образ сам.
-- Новий образ у стані `ESP_OTA_IMG_PENDING_VERIFY` позначається валідним (`esp_ota_mark_app_valid_cancel_rollback()`) лише після першого валідного бінарного кадру від сервера даних (будь-який відомий тип, зокрема initial `0xA1`). У лог пишеться рядок `[OTA] Image marked valid`.
+- Прошивка перевизначає `extern "C" verifyRollbackLater()` → `true`: `initArduino()` більше не валідує образ сам.
+- Новий образ у стані `ESP_OTA_IMG_PENDING_VERIFY` позначається валідним (`esp_ota_mark_app_valid_cancel_rollback()`) лише після того, як перший валідний бінарний кадр від сервера даних (будь-який відомий тип, зокрема initial `0xA1`) повністю оброблено. У лог пишеться рядок `[OTA] Image marked valid`.
 - Будь-яке перезавантаження до цього моменту (паніка, watchdog, `WS_REBOOT_TIME`, ребут Wi-Fi, вимкнення живлення) призводить до того, що bootloader повертає попередній образ.
 - Винятки, де валідація відбувається одразу на старті:
-  - образ записано з фабрики (`test_mode` після OTA): test_mode ставить у NVS прапорець, реліз його знімає й одразу валідує себе. Інакше попереднім образом був би test_mode, і перший же ребут у клієнта відкотив би пристрій на нього.
+  - образ записано з фабрики (`test_mode` після OTA): test_mode ставить прапорець в окремому NVS-просторі `ota`, реліз його знімає й одразу валідує себе. Інакше попереднім образом був би test_mode, і перший же ребут у клієнта відкотив би пристрій на нього.
 - Під час старту, якщо інший слот містить відхилений образ (`ESP_OTA_IMG_INVALID`/`ESP_OTA_IMG_ABORTED`), у лог пишеться рядок про відкат.
 
 ## Capabilities
@@ -22,7 +22,7 @@ Bootloader-и fusion (esp32, s3, c3) зібрано з `CONFIG_BOOTLOADER_APP_RO
 
 ## Impact
 
-- Код: `src/JaamFusion.cpp` (перевизначення `verifyRollbackLater`, перевірка стану образу в `setup()`, валідація в `onMessageCallback`), `test_mode/test_mode.cpp` (прапорець у NVS перед OTA).
+- Код: `src/JaamFusion.cpp` (перевизначення `verifyRollbackLater`, перевірка стану образу в `setup()`, прапорець кадру в `onMessageCallback`, валідація в `loop()`), `test_mode/test_mode.cpp` (прапорець у NVS перед OTA).
 - Без змін протоколу, налаштувань, розмітки, bootloader-а й залежностей.
 - Оновлення зі старих прошивок (≤ 5.1.3) на цю вже захищене: перевірку виконує новий образ.
 - Поза межами: заборона повторного OTA на версію, яку щойно відкотили; підпис образів і перевірка TLS (`setInsecure()`); `CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK`.

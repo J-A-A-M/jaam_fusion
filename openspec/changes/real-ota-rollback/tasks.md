@@ -15,13 +15,13 @@
 
 ## Скоуп
 **Робимо:**
-1. `src/JaamFusion.cpp`: `#include <esp_ota_ops.h>`; глобальна `bool verifyRollbackLater() { return true; }` з однорядковим коментарем «чому».
+1. `src/JaamFusion.cpp`: `#include <esp_ota_ops.h>`; глобальна `extern "C" bool verifyRollbackLater() { return true; }` з однорядковим коментарем «чому» (без `extern "C"` слабкий C-символ ядра не перевизначається).
 2. `src/JaamFusion.cpp`: функція, що викликається в `setup()` одразу після `initSettings()`:
-   - відкриває `Preferences` простору `storage`, читає й видаляє ключ `otafactory`, якщо він є (завжди, незалежно від стану образу);
+   - відкриває `Preferences` простору `ota`, читає й видаляє ключ `factory`, якщо він є (завжди, незалежно від стану образу);
    - якщо інший слот (`esp_ota_get_next_update_partition(NULL)`) у стані `ESP_OTA_IMG_INVALID` або `ESP_OTA_IMG_ABORTED` — лог `[OTA] Previous update was rolled back`;
-   - якщо запущений слот у `ESP_OTA_IMG_PENDING_VERIFY`: при наявному `otafactory` — одразу валідує (`reason = "factory"`), інакше ставить `otaPendingVerify = true` і пише `[OTA] New image pending verify, waiting for server data`.
-3. `src/JaamFusion.cpp`: у `onMessageCallback()` одразу після успішної перевірки типу кадру — `if (otaPendingVerify)` валідувати (`reason = "server data"`). Валідація: `otaPendingVerify = false; esp_ota_mark_app_valid_cancel_rollback();` і лог `[OTA] Image marked valid (<reason>): <esp_err_to_name(err)>`.
-4. `test_mode/test_mode.cpp`: у `writeNvsDefaults()` після `prefs.clear()` — `prefs.putInt("otafactory", 1);` з коментарем, навіщо.
+   - якщо запущений слот у `ESP_OTA_IMG_PENDING_VERIFY`: при наявному `factory` — одразу валідує (`reason = "factory"`), інакше ставить `otaPendingVerify = true` і пише `[OTA] New image pending verify, waiting for server data`.
+3. `src/JaamFusion.cpp`: у `onMessageCallback()` одразу після успішної перевірки типу кадру лише ставиться прапорець «кадр отримано»; у `loop()` одразу після `websocket.poll()` — `if (otaPendingVerify && <кадр отримано>)` валідувати (`reason = "server data"`). Валідація: `esp_ota_mark_app_valid_cancel_rollback()`, лог `[OTA] Image marked valid (<reason>): <esp_err_to_name(err)>`, `otaPendingVerify = false` лише за `ESP_OK`.
+4. `test_mode/test_mode.cpp`: у `writeNvsDefaults()` записати `putInt("factory", 1)` в окремий простір `ota` (окремий `Preferences`), з коментарем, навіщо. Не в `storage`: туди без auth пише `/settings/restore`.
 5. Записати розміри Flash/RAM до і після для `firmware`, `firmware_esp32s3`, `firmware_esp32c3`, `test_mode_jaam3` у звіт нижче. Розміри «до» вже виміряно: `/tmp/ota-rb/before-*.log`.
 6. Коміти: один на логічний крок (прошивка; test_mode). Автор і комітер — `Vladyslav Heneraliuk <vladyslav.heneraliuk@gmail.com>` через `git -c user.name=... -c user.email=...`, без трейлерів співавторства й без згадок Claude Code.
 
@@ -37,9 +37,9 @@
 |---|---|---|---|
 | 1 | Три релізні env і `test_mode_jaam3` збираються без нових попереджень у змінених файлах | команди нижче, exit 0 | verifier |
 | 2 | Flash кожного env зріс не більше ніж на 2 КБ проти «до» | порівняти рядки `Flash:` у `/tmp/ota-rb/before-*.log` і `after-*.log` | verifier |
-| 3 | `verifyRollbackLater` перевизначено лише в релізі й повертає `true` | `grep -rn verifyRollbackLater src test_mode` → один збіг у `src/JaamFusion.cpp` | verifier |
-| 4 | `esp_ota_mark_app_valid_cancel_rollback` викликається лише з функції валідації, а та — лише з `onMessageCallback` (після перевірки типу) і зі стартової перевірки (гілка `otafactory`) | `grep -n "esp_ota_mark_app_valid_cancel_rollback\|otaPendingVerify" src/JaamFusion.cpp` + читання коду | verifier |
-| 5 | Ключ `otafactory` видаляється на старті безумовно, а test_mode пише його після `prefs.clear()` | читання коду | verifier |
+| 3 | `verifyRollbackLater` перевизначено лише в релізі, повертає `true` і справді заміщує слабкий символ | `grep -rn verifyRollbackLater src test_mode` → один збіг у `src/JaamFusion.cpp`; `nm .pio/build/<env>/firmware.elf \| grep verifyRollbackLater` → `T verifyRollbackLater` (не `W`, не mangled) для трьох релізних env | verifier |
+| 4 | `esp_ota_mark_app_valid_cancel_rollback` викликається лише з функції валідації, а та — лише з `loop()` після `websocket.poll()` (за прапорцем, який ставить `onMessageCallback` після перевірки типу) і зі стартової перевірки (гілка `factory`); `otaPendingVerify` скидається лише за `ESP_OK` | `grep -n "esp_ota_mark_app_valid_cancel_rollback\|otaPendingVerify" src/JaamFusion.cpp` + читання коду | verifier |
+| 5 | Ключ `factory` у просторі `ota` видаляється на старті безумовно, test_mode пише його в простір `ota`, а не в `storage` | читання коду | verifier |
 | 6 | Зламаний образ після OTA повертає попередню версію | кроки ручної перевірки, А | людина |
 | 7 | Нормальний образ стає валідним після першого WS-з'єднання й лишається після ребута | кроки ручної перевірки, Б | людина |
 | 8 | Без інтернету новий образ відкочується через `WS_REBOOT_TIME`, а старий працює | кроки ручної перевірки, В | людина |
@@ -51,7 +51,9 @@ export PATH=$HOME/.platformio/penv/bin:/opt/homebrew/bin:$PATH PLATFORMIO_CORE_D
 for e in firmware firmware_esp32s3 firmware_esp32c3 test_mode_jaam3; do pio run -e $e > /tmp/ota-rb/after-$e.log 2>&1; echo "$e exit $?"; done
 for e in firmware firmware_esp32s3 firmware_esp32c3 test_mode_jaam3; do echo "$e"; grep -E "^(RAM|Flash):" /tmp/ota-rb/before-$e.log /tmp/ota-rb/after-$e.log; done
 grep -rn verifyRollbackLater src test_mode
-grep -n "esp_ota_mark_app_valid_cancel_rollback\|otaPendingVerify\|otafactory" src/JaamFusion.cpp test_mode/test_mode.cpp
+grep -n "esp_ota_mark_app_valid_cancel_rollback\|otaPendingVerify\|\"ota\"\|\"factory\"" src/JaamFusion.cpp test_mode/test_mode.cpp
+NM=$(ls $PLATFORMIO_CORE_DIR/packages/toolchain-xtensa-esp32/bin/*-nm | head -1)
+for e in firmware firmware_esp32s3 firmware_esp32c3; do echo "$e: $($NM .pio/build/$e/firmware.elf | grep verifyRollbackLater)"; done
 ```
 
 ## Кроки ручної перевірки на платі (власник)
