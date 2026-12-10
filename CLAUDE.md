@@ -24,7 +24,9 @@ python3 -m pytest tests/test_ws_backoff.py tools/factory -q   # host-тести,
 - `src/JaamFusion.cpp` — уся бізнес-логіка, протокол і стан тривог на глобальних змінних; це hotspot №1. Нові протокольні або чисті функції виноси в окремі заголовки без залежностей від Arduino (як `JaamBackoff.h` + `tests/test_ws_backoff.cpp`) і покривай host-тестом.
   Чому: інакше зміну можна перевірити лише компіляцією.
 - `src/Jaam*.{h,cpp}` — обгортки периферії (Led, Display, Sound, Wifi, Web, Api, Settings, FirmwareUpdate).
-- `src/web_assets.h`, `src/JaamConfig_Generated.h` — **генеровані** (`tools/pre_build.py` з `web/`). Не правити руками; змінюй `web/` і перезбирай.
+- **Генеровані** перед кожною збіркою (`tools/pre_build.py`), не правити руками:
+  - `src/web_assets.h` — з `web/` (`tools/compress_assets.py`);
+  - `src/JaamConfig_Generated.h` — з `data/region_maps.json` (`tools/convert_region_map.py`).
 - Feature-прапорці — compile-time `-D *_ENABLED` у `platformio.ini`. Версію (`-D VERSION`) переписує release-workflow; не змінюй її вручну.
 
 ## Протокол із сервером
@@ -35,7 +37,7 @@ python3 -m pytest tests/test_ws_backoff.py tools/factory -q   # host-тести,
   - Initial `0xA1` містить **лише активні регіони**: заміняй стан, а не мерджи.
     Чому: застарілі тривоги після тихого перепідключення (#104).
   - Хеші в `0xA1` лише порівнюються; не «виправляй» порядок байтів без зміни на сервері.
-  - Некоректна довжина кадру → перепідключення. Пам'ятай про це, додаючи нові типи: сервер може надіслати порожній батч.
+  - Некоректна довжина кадру, зокрема порожнє тіло, → перепідключення. Сервер може надіслати порожній `0xA3`–`0xA5`; порожнього `0xA1` не шле: «тривог немає» = відсутність `0xA1`.
 - Локальний API (WebSocket, JSON, без auth, вимкнений за замовчуванням — `apie`; порт `apip`, за замовчуванням 81, не 80; `src/JaamApi.cpp`) — це контракт із `jaam_ha`. Зміна типу чи поля повідомлення = парний PR у `jaam_ha`.
 
 ## OTA і релізи
