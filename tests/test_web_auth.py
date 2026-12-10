@@ -27,7 +27,10 @@ TIMEOUT = 5
 
 @pytest.fixture(scope="session")
 def device_ip(pytestconfig):
-    return pytestconfig.getoption("--ip")
+    ip = pytestconfig.getoption("--ip")
+    if not ip:
+        pytest.skip("--ip not given, device tests skipped")
+    return ip
 
 
 @pytest.fixture(scope="session")
