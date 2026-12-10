@@ -83,7 +83,7 @@ for e in firmware firmware_esp32s3 firmware_esp32c3; do echo "$e: $($NM .pio/bui
 - [x] А. Зламаний образ (`abort()` у `setup()`) після OTA повертає попередню версію
 - [x] Б. Нормальний образ пише `[OTA] Image marked valid (server data): ESP_OK` і лишається після ребута
 - [x] В. Без інтернету після OTA — відкат через `WS_REBOOT_TIME`
-- [ ] Г. Фабричний флоу: `[OTA] Image marked valid (factory)`, після вимкнення живлення не TEST MODE
+- [x] Г. Фабричний флоу: `[OTA] Image marked valid (factory)`, після вимкнення живлення не TEST MODE
 
 ## Відкриті питання (для Opus або власника)
 - Немає.
