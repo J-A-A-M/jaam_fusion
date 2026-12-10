@@ -95,4 +95,15 @@ grep -n "esp_ota_mark_app_valid_cancel_rollback\|otaPendingVerify\|otafactory" s
 -
 
 ## Вердикт verifier (заповнює verifier)
--
+ВЕРДИКТ: ПРИЙНЯТО (критерії 1–5; 6–9 потребують людини на стенді)
+Критерії:
+- [x] 1 — `pio run` для firmware, firmware_esp32s3, firmware_esp32c3, test_mode_jaam3: усі exit 0 (/tmp/ota-rb/verify-*.log); `grep -i warning` = 0 у всіх логах.
+- [x] 2 — Flash проти before: firmware +516 Б, s3 +480 Б, c3 +486 Б, test_mode_jaam3 +16 Б (усі <= 2 КБ); RAM без змін.
+- [x] 3 — `grep -rn verifyRollbackLater src test_mode` -> один збіг `src/JaamFusion.cpp:1041`, `return true`.
+- [x] 4 — `esp_ota_mark_app_valid_cancel_rollback` лише в `confirmOtaImage` (JaamFusion.cpp:1047); її виклики: :1069 (гілка factory в initOtaRollback) і :1107 (onMessageCallback, після перевірки len і типу кадру).
+- [x] 5 — `prefs.remove("otafactory")` (:1057) залежить лише від наявності ключа, до перевірки стану образу; test_mode.cpp:343 `putInt("otafactory",1)` одразу після `prefs.clear()` (:342). Простір `storage` збігається з JaamSettings.cpp:370.
+- [?] 6–9 — потрібна людина.
+Spec: образ із serial має стан UNDEFINED/VALID, не PENDING_VERIFY, тож otadata не чіпається й логу валідації немає (рядок про відкат можливий лише якщо інший слот INVALID/ABORTED). verifyRollbackLater перевизначено. Умова spec «довжина >= заголовка» виконана.
+Автор усіх 4 комітів ed9d9d9..HEAD: Vladyslav Heneraliuk <vladyslav.heneraliuk@gmail.com>; трейлерів Co-Authored-By і згадок Claude немає.
+Поза скоупом: diff містить лише src/JaamFusion.cpp, test_mode/test_mode.cpp і openspec; додатковий `#include <Preferences.h>` доречний. web_assets.h повернуто `git checkout`. Файли зі списку protocol.md розд. 0 не змінено, парний PR не потрібен. TODO/skip/only немає.
+Для людини на стенді: кроки А–Г з розділу «Кроки ручної перевірки». Особливо Г (фабричний флоу) і В (без інтернету).
