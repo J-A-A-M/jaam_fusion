@@ -31,8 +31,6 @@
       "Bash(git push origin develop:*)",
       "Bash(git push origin main:*)",
       "Bash(git push origin master:*)",
-      "Bash(esptool.py:*)",
-      "Bash(esptool:*)",
       "Bash(ssh:*)",
       "Bash(scp:*)",
       "Bash(infisical:*)",
