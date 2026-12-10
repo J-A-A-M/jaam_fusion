@@ -16,12 +16,14 @@
       "Bash(gh release list:*)",
       "Bash(gh release view:*)"
     ],
+    "ask": [
+      "Bash(gh workflow run:*)"
+    ],
     "deny": [
       "Bash(gh release create:*)",
       "Bash(gh release edit:*)",
       "Bash(gh release delete:*)",
       "Bash(gh release upload:*)",
-      "Bash(gh workflow run:*)",
       "Bash(gh pr merge:*)",
       "Bash(gh auth switch:*)",
       "Bash(git push --force:*)",
