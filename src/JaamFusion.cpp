@@ -1037,24 +1037,25 @@ void analyzeAlertChanges(const std::vector<AlertDiff>& diffs) {
 
 }
 
-// Перевизначає слабку функцію arduino-esp32: образ валідується не в initArduino(), а після першого кадру від сервера
-bool verifyRollbackLater() { return true; }
+// Перевизначає слабку C-функцію arduino-esp32 (extern "C" обов'язковий): образ валідується не в initArduino(), а після першого кадру від сервера
+extern "C" bool verifyRollbackLater() { return true; }
 
 static bool otaPendingVerify = false;
+static bool otaFrameReceived = false;
 
 static void confirmOtaImage(const char* reason) {
-    otaPendingVerify = false;
     esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
+    if (err == ESP_OK) otaPendingVerify = false;
     LOG.printf("[OTA] Image marked valid (%s): %s\n", reason, esp_err_to_name(err));
 }
 
 // Викликається в setup() після initSettings()
 static void initOtaRollback() {
-    // Ключ від test_mode: фабричний образ валідуємо одразу; видаляємо на кожному старті, щоб не послабити польове OTA
+    // Ключ від test_mode (окремий простір, бо в storage пише /settings/restore): фабричний образ валідуємо одразу; видаляємо на кожному старті, щоб не послабити польове OTA
     Preferences prefs;
-    prefs.begin("storage", false);
-    bool factory = prefs.isKey("otafactory");
-    if (factory) prefs.remove("otafactory");
+    prefs.begin("ota", false);
+    bool factory = prefs.isKey("factory");
+    if (factory) prefs.remove("factory");
     prefs.end();
 
     esp_ota_img_states_t state;
@@ -1104,7 +1105,7 @@ void onMessageCallback(WebsocketsMessage msg) {
         return;
     }
 
-    if (otaPendingVerify) confirmOtaImage("server data");
+    otaFrameReceived = true;
 
     // ітератор по пакету
     uint8_t ledCount;
@@ -3886,6 +3887,7 @@ void loop() {
     }
 #if !defined(TEST_ANIMATION)
     websocket.poll();
+    if (otaPendingVerify && otaFrameReceived) confirmOtaImage("server data");
 #endif
     animation.update();
     async.run();
