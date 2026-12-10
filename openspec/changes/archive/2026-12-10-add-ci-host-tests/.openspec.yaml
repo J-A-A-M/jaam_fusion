@@ -1,0 +1,3 @@
+# CI tooling only: no firmware behaviour changes, so no spec delta.
+schema: spec-driven
+skip_specs: true
