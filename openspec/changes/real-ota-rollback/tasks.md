@@ -81,11 +81,15 @@ grep -n "esp_ota_mark_app_valid_cancel_rollback\|otaPendingVerify\|otafactory" s
 - Немає.
 
 ## Звіт implementer (заповнює implementer)
-- Коміти:
-- Критерії:
-- Вивід команд (останні рядки):
-- Розмір прошивки до → після:
-- Не зроблено / ризики:
+- Коміти: `7b5fdd5` — Validate OTA image after first server frame, roll back otherwise (прошивка); `2f3c9af` — test_mode: write otafactory key so the factory release validates at once.
+- Критерії: 1 — зроблено (4 збірки exit 0, нових попереджень у змінених файлах немає); 2 — зроблено (приріст ≤ 516 Б); 3 — зроблено (один збіг у `src/JaamFusion.cpp:1041`); 4 — зроблено (`esp_ota_mark_app_valid_cancel_rollback` лише в `confirmOtaImage`, яка викликається з `initOtaRollback` (гілка factory) і `onMessageCallback` після перевірки типу); 5 — зроблено (`remove` без умови від стану образу; test_mode пише ключ після `prefs.clear()`); 6–9 — ручні, не виконувались.
+- Вивід команд (останні рядки): `firmware exit 0`, `firmware_esp32s3 exit 0`, `firmware_esp32c3 exit 0`, `test_mode_jaam3 exit 0`.
+- Розмір прошивки до → після (Flash, байт; RAM без змін в усіх env):
+  - firmware: 1562093 → 1562609 (+516)
+  - firmware_esp32s3: 1509349 → 1509829 (+480)
+  - firmware_esp32c3: 1558684 → 1559170 (+486)
+  - test_mode_jaam3: 1096513 → 1096529 (+16)
+- Не зроблено / ризики: `src/web_assets.h` був змінений ще до початку роботи (генерований, не мій; не закомічений). Ключ `otafactory` видаляється через `prefs.remove` до перевірки стану образу; якщо NVS недоступний, `isKey` поверне false і фабричний образ чекатиме кадр від сервера (відкат на test_mode можливий) — крайній випадок.
 
 ## Вердикт code-reviewer (заповнює code-reviewer)
 -
