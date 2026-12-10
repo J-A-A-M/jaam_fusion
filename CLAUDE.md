@@ -32,7 +32,7 @@ python3 -m pytest tests/test_ws_backoff.py tools/factory -q   # host-тести,
 ## Протокол із сервером
 
 - `ws://ws.jaam.net.ua:80/data_fusion_v1`. Handshake — текстові кадри `chip_id:`, `firmware:<ver>_<id>`, `user_info:{json}`; дані — бінарні кадри `0xA1`–`0xA7`.
-- Сервер — власник протоколу; його опис — `jaam_server/websocket_server/CLAUDE.md`. Прошивка не вводить нових опкодів чи полів без парної OpenSpec-зміни в `jaam_server`.
+- Контракт — `protocol.md` у приватному репо `J-A-A-M/jaam_protocol`; сервер — власник протоколу. Прошивка не вводить нових опкодів чи полів без парної OpenSpec-зміни в `jaam_server`.
 - Правила, що вже ламались:
   - Initial `0xA1` містить **лише активні регіони**: заміняй стан, а не мерджи.
     Чому: застарілі тривоги після тихого перепідключення (#104).
