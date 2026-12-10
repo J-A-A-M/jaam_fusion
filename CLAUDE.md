@@ -10,10 +10,10 @@ export PLATFORMIO_CORE_DIR=~/.pio-fusion       # окремо від jaam_touch:
 pio run -e firmware                            # основна збірка (esp32dev)
 pio run -e firmware_esp32s3 && pio run -e firmware_esp32c3   # якщо змінено спільний або платформний код
 pip install pytest -r tools/factory/requirements.txt
-python -m pytest tests/test_ws_backoff.py tools/factory -q   # host-тести, як у CI (build.yml); потрібен g++
+python3 -m pytest tests/test_ws_backoff.py tools/factory -q   # host-тести, як у CI (build.yml); потрібен g++
 ```
 
-- Прошивка esp32dev займає ~80% слоту OTA (`min_spiffs`, 1 920 KiB; `JAAM_5.1.3.bin` — 1 532 KiB). У звіті вказуй, як змінився розмір.
+- Прошивка esp32dev займає ~80% слоту OTA (`min_spiffs`, 1 920 KiB; `JAAM_5.1.3.bin` — 1 532 KiB).
   Чому: OTA образу, що не влазить у слот, на полі не пройде.
 - Інші env у `platformio.ini` (`test_mode*`, `test_animation`, `test_min_of_silence`, `telnet`) — тестові й заводські, не релізні.
 - `tests/test_web_auth.py` потребує живого пристрою (`--ip`). Не запускай його проти чужих IP.
@@ -42,7 +42,7 @@ python -m pytest tests/test_ws_backoff.py tools/factory -q   # host-тести, 
 
 - OTA: `https://update.jaam.net.ua/[s3/|c3/]<тег>` (Cloudflare Worker `jaam-fusion-proxy` → GitHub Releases, без кешу), `setInsecure()`, без підпису.
   Зараз новий образ стає валідним у ядрі Arduino ще до `setup()` (явного `esp_ota_mark_app_valid*` у `src/` немає), тож образ, що завантажився, але не працює, не відкотиться.
-  Не додавай нічого, що позначає образ валідним раніше; момент позначки змінюй лише окремою OpenSpec-зміною.
+  Не вмикай rollback і не додавай `esp_ota_mark_app_valid*` поза окремою OpenSpec-зміною: непродумана позначка дає цикл відкатів або «цеглу» на наступній OTA.
   Зміна формату URL чи імен bin у релізі = зміна Worker (код поки лише в дашборді Cloudflare) і флешера (`jaam_server/flasher/src/fusion-parts.js`).
   Будь-яка зміна `JaamFirmwareUpdate.cpp` чи таблиці розділів — security-reviewer + перевірка на платі.
 - Реліз: `beta_release.yml` / `release.yml` запускає лише людина. **Опублікований реліз одразу стає OTA для поля.**
