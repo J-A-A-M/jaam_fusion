@@ -337,6 +337,11 @@ void updateIdleDisplay() {
 static void writeNvsDefaults() {
     const String deviceId = buildDeviceId();
 
+    Preferences ota;
+    ota.begin("ota", false);
+    ota.putInt("factory", 1);           // release validates its OTA image at once (no server on the factory network)
+    ota.end();
+
     Preferences prefs;
     prefs.begin("storage", false);
     prefs.clear();
