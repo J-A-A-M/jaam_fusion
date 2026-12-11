@@ -13,13 +13,16 @@
 
 Крім цього, підтримується окремий OLED-дисплей, який відображає поточний час, погоду, радіацію, стан електромережі, глобальні сповіщення та сервісні повідомлення.
 
+[КУПИТИ ГОТОВУ МАПУ МОЖНА ТУТ](https://store.jaam.net.ua/mapy-tryvoh/)
+
+<img width="700" height="500" alt="jaam3" src="https://github.com/user-attachments/assets/5dc9f30d-1d99-4ef7-a75f-5219c2d26782" />
+
 ## 📚 Ресурси проєкту
 
-- [WIKI по прошивці](https://github.com/J-A-A-M/ukraine_alarm_map/wiki)
-- [Багтрекер](https://github.com/J-A-A-M/jaam_fusion/issues)
-- [FLASHER](https://flasher.jaam.net.ua/) - прошивка прямо з браузера!
-- [ТЕЛЕГРАМ КАНАЛ ПРОЄКТУ](https://t.me/jaam_project)
-- [ЧАТ ПРОЄКТУ](https://t.me/jaam_discussions)
+- [WIKI по прошивці](https://info.jaam.net.ua/)
+- [FLASHER](https://flasher.jaam.net.ua/) - тут можна залити свіжу прошивку прямо з браузера!
+- [ТЕЛЕГРАМ КАНАЛ ПРОЕКТУ](https://t.me/jaam_project)
+- [ЧАТ ПРОЕКТУ](https://t.me/jaam_discussions)
 - [ПОРТАЛ ДАНИХ](http://jaam.net.ua)
 
 ### 📖 Документація для розробників

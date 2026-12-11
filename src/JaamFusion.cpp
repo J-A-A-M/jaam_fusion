@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "JaamWifi.h"
+#include "JaamBackoff.h"
 #include <WiFiClientSecure.h>
 #include <NTPtime.h>
 
@@ -59,12 +60,13 @@ bool getEventAnimationParams(int8_t eventType, uint16_t& animType, uint32_t& col
 void triggerHomeAlertAnimation(int8_t bit);
 void handleUpdateTimezone();
 void handleUpdateNtpHost();
-void handleReconnectWebsocket();
+void handleReconnectWebsocket(bool resetBackoff = true);
 void handleRegenerateBgColorMap();
 void requestPlayTestMelody(int melodyId);
 void requestPlayTestTrack(int trackId);
 void requestReconfigureAll();
 void requestWebsocketReconnect();
+void scheduleReconnect(bool policyClose);
 void requestFirmwareUpdate(const char* firmwareId = nullptr);
 void requestRecalculateLeds();
 void requestAdaptColors();
@@ -137,6 +139,8 @@ uint8_t  energyFlat[MAX_REGIONS + 1] = {};
 uint16_t radiationFlat[MAX_REGIONS + 1] = {};
 // ~500 B BSS: led_pos → поточний найвищий alert-bit (-1 = немає тривоги)
 int8_t   ledBitCache[MAX_LEDS_STRIP_MAIN];
+// ~500 B BSS: led_pos → чи належить LED до HOME_DISTRICT (кеш, щоб не сканувати регіони на кожен виклик)
+bool     ledHomeDistrictCache[MAX_LEDS_STRIP_MAIN];
 // ~63 B BSS: бітсет — які LED змінились у поточному пакеті
 static uint8_t s_ledDirty[(MAX_LEDS_STRIP_MAIN + 7) / 8];
 
@@ -153,7 +157,16 @@ bool                isFirstDataFetchCompleted = false;
 bool                startup = true;
 bool                websocketConnected;
 bool                websocketReconnect = false;
+bool                wsLostWifi = false;                   // сповіщення викликане відсутністю Wi-Fi (інші кольори/текст)
+bool                wsClearLostAnim = false;              // індикацію втрати знімаємо з першим пакетом даних, а не з підключенням
+bool                wsLostShown = false;                  // показано сповіщення "немає зв'язку" (мапи очищено, біжить анімація)
 time_t              lastWebsocketConnectTime = 0;
+uint32_t            wsNextConnectAt = 0;                  // millis(), раніше цього часу не підключаємось
+bool                wsBackoffActive = false;              // wsNextConnectAt чинний (інакше він міг застаріти понад 24 доби і порівняння хибне)
+uint32_t            wsReconnectDelayMs = WS_RECONNECT_MIN_MS;
+uint16_t            wsAttempt = 0;                        // спроб підключення від останнього успіху (для екрана)
+uint32_t            wsConnectedAt = 0;                    // 0 - зараз не підключені
+bool                wsManualReconnect = false;            // закриття ініційоване нами, backoff не рахуємо
 
 // --- OTHER Configuration ---
 bool                minuteOfSilence = false;
@@ -162,7 +175,7 @@ short               clockBeepInterval = -1;
 bool                isMapOff = false;
 bool                isDisplayOff = false;
 int                 prevMapMode = 1;
-int                 alertBit = -1;
+int                 alertBit = AlertModes::NO_ALERT;
 time_t              lastHomeAlertChangeTime = 0;
 bool                nightMode = false;
 uint16_t            homeAlertFlags = 0;
@@ -349,6 +362,10 @@ void playMelody(SoundType type) {
     playMelody(MELODIES[settings.getInt(MELODY_ON_ALERT_END)]);
     playTrack(settings.getInt(TRACK_ON_ALERT_END));
     break;
+  case ALERT_LOW_ON:
+    playMelody(MELODIES[settings.getInt(MELODY_ON_ALERT_LOW)]);
+    playTrack(settings.getInt(TRACK_ON_ALERT_LOW));
+    break;
   case EXPLOSIONS:
     playMelody(MELODIES[settings.getInt(MELODY_ON_EXPLOSION)]);
     playTrack(settings.getInt(TRACK_ON_EXPLOSION));
@@ -429,6 +446,8 @@ bool needToPlaySound(SoundType type) {
     return settings.getBool(SOUND_ON_ALERT);
   case ALERT_OFF:
     return settings.getBool(SOUND_ON_ALERT_END);
+  case ALERT_LOW_ON:
+    return settings.getBool(SOUND_ON_ALERT_LOW);
   case EXPLOSIONS:
     return settings.getBool(SOUND_ON_EXPLOSION);
   case DRONES:
@@ -765,6 +784,12 @@ bool getEventAnimationParams(int8_t eventType, uint16_t& animType, uint32_t& col
             color = animation.colorFromHex(settings.getString(COLOR_ALERT));
             brightness = settings.getInt(BRIGHTNESS_ALERT);
             return true;
+        case AlertModes::ALERT_LOW:
+            animType = settings.getInt(ANIMATION_ALERT_LOW_TYPE);
+            period = settings.getInt(ANIMATION_ALERT_LOW_CYCLE_TIME);
+            color = animation.colorFromHex(settings.getString(COLOR_ALERT_LOW));
+            brightness = settings.getInt(BRIGHTNESS_ALERT_LOW);
+            return true;
         case AlertModes::DRONES:
             animType = settings.getInt(ANIMATION_DRONE_TYPE);
             period = settings.getInt(ANIMATION_DRONE_CYCLE_TIME);
@@ -811,6 +836,7 @@ void triggerHomeAlertAnimation(int8_t bit) {
     if (!settings.getBool(ENABLE_HOME_ALERT_ANIMATION)) return;
     uint16_t haType; uint32_t haColor; uint32_t haPeriod; uint8_t haBright;
     if (getEventAnimationParams(bit, haType, haColor, haPeriod, haBright)) {
+        if (settings.getBool(BIND_HOME_DISTRICT_BRIGHTNESS)) haBright = settings.getInt(BRIGHTNESS_HOME_DISTRICT);
         uint32_t durMs = (uint32_t)settings.getInt(HOME_ALERT_ANIMATION_TIME) * 1000;
         animation.startPreview(bit, haType, haColor, haPeriod, haBright, durMs, false);
     }
@@ -820,36 +846,36 @@ void alertAction(int bit, int districtId) {
     const char* districtName = getNameById(DISTRICTS, districtId, MAX_REGIONS);
     LOG.printf("[ALERT] Home district %s status changed from %d to %d\n", districtName, alertBit, bit);
     
-    // Звукові сповіщення (якщо увімкнено)
-    if (settings.getBool(SOUND_ON_ALERT)) {
-        switch (bit){
-            case AlertModes::ALERT:
-                if(needToPlaySound(SoundType::ALERT_ON)) playMelody(ALERT_ON);
-                break;
-            case AlertModes::DRONES:
-                if(needToPlaySound(SoundType::DRONES)) playMelody(DRONES);
-                break;
-            case AlertModes::MISSILES:
-                if(needToPlaySound(SoundType::MISSILES)) playMelody(MISSILES);
-                break;
-            case AlertModes::KABS:
-                if(needToPlaySound(SoundType::KABS)) playMelody(KABS);
-                break;
-            case AlertModes::BALLISTIC:
-                if(needToPlaySound(SoundType::BALLISTIC)) playMelody(BALLISTIC);
-                break;
-            case AlertModes::EXPLOSION:
-                if(needToPlaySound(SoundType::EXPLOSIONS)) playMelody(EXPLOSIONS);
-                break;
-            case AlertModes::RECON_DRONES:
-                if(needToPlaySound(SoundType::RECON_DRONES)) playMelody(RECON_DRONES);
-                break;
-            default:
-                break;
-        }
-    }
-    if (settings.getBool(SOUND_ON_ALERT_END) && bit == AlertModes::NO_ALERT) {
-        if(needToPlaySound(SoundType::ALERT_OFF)) playMelody(ALERT_OFF);
+    switch (bit){
+        case AlertModes::NO_ALERT:
+            if(needToPlaySound(SoundType::ALERT_OFF)) playMelody(ALERT_OFF);
+            break;
+        case AlertModes::ALERT:
+            if(needToPlaySound(SoundType::ALERT_ON)) playMelody(ALERT_ON);
+            break;
+        case AlertModes::ALERT_LOW:
+            if(needToPlaySound(SoundType::ALERT_LOW_ON)) playMelody(ALERT_LOW_ON);
+            break;
+        case AlertModes::DRONES:
+            if(needToPlaySound(SoundType::DRONES)) playMelody(DRONES);
+            break;
+        case AlertModes::MISSILES:
+            if(needToPlaySound(SoundType::MISSILES)) playMelody(MISSILES);
+            break;
+        case AlertModes::KABS:
+            if(needToPlaySound(SoundType::KABS)) playMelody(KABS);
+            break;
+        case AlertModes::BALLISTIC:
+            if(needToPlaySound(SoundType::BALLISTIC)) playMelody(BALLISTIC);
+            break;
+        case AlertModes::EXPLOSION:
+            if(needToPlaySound(SoundType::EXPLOSIONS)) playMelody(EXPLOSIONS);
+            break;
+        case AlertModes::RECON_DRONES:
+            if(needToPlaySound(SoundType::RECON_DRONES)) playMelody(RECON_DRONES);
+            break;
+        default:
+            break;
     }
     
     // Показуємо повідомлення на дисплеї для будь-якого типу події
@@ -860,7 +886,7 @@ void alertAction(int bit, int districtId) {
 }
 
 void animateLed(Adafruit_NeoPixel* strip, int map_mode, int led_position, int bit, int initialBit, uint16_t region_id, bool increase = true) {
-    LOG.printf("[ANIMATION] LED %d: region %d to %d\n", led_position, region_id, bit); 
+    LOG.printf("[ANIMATION] LED %d: region %d from %d to %d\n", led_position, region_id, initialBit, bit); 
 
     if (strip == nullptr) {
         LOG.printf("[ANIMATION] LED %d: strip is nullptr\n", led_position);
@@ -873,77 +899,76 @@ void animateLed(Adafruit_NeoPixel* strip, int map_mode, int led_position, int bi
     }
     
     uint32_t color;
-    uint32_t initialColor = animation.ledActualColor(strip, led_position);
+    uint32_t initialColor = animation.ledActualColor(strip, led_position, true, initialBit);
     uint32_t period;
     uint32_t cycles;
     uint8_t startBrightness;
     uint8_t endBrightness = led.brightnessRelative(settings.getInt(BRIGHTNESS_ANIMATION_END));
     uint8_t ledCount;
 
-    //int actualBit = getHighestActualBit(bit);
-
-    // if (increase && actualBit != bit) {
-    // //if (actualBit != bit) {
-    //     LOG.printf("[ANIMATION] actualBit %d != %d. Animation aborted\n", actualBit, bit);
-    //     return;
-    // }
-
     switch (bit) {
-        case -1: 
-            color = animation.colorFromHex(settings.getString(COLOR_CLEAR));  
+        case AlertModes::NO_ALERT:
+            color = animation.colorFromHex(settings.getString(COLOR_CLEAR));
             startBrightness = led.brightnessRelative(settings.getInt(BRIGHTNESS_CLEAR));             
             animType = settings.getInt(ANIMATION_ALERT_OFF_TYPE);
             cycles = (settings.getInt(ALERT_OFF_TIME) * 1000)/settings.getInt(ANIMATION_ALERT_OFF_CYCLE_TIME);
             period = settings.getInt(ANIMATION_ALERT_OFF_CYCLE_TIME);
             break;
-        case 0:
-            color = animation.colorFromHex(settings.getString(COLOR_ALERT)); 
+        case AlertModes::ALERT:
+            color = animation.colorFromHex(settings.getString(COLOR_ALERT));
             animType = (increase) ? settings.getInt(ANIMATION_ALERT_ON_TYPE) : AnimationTypes::ONE_WAY_BLEND_FADE;
             startBrightness = led.brightnessRelative(settings.getInt(BRIGHTNESS_ALERT));
             period = (increase) ? settings.getInt(ANIMATION_ALERT_ON_CYCLE_TIME) : 3000;
             cycles = (increase) ? (settings.getInt(ALERT_ON_TIME) * 1000)/settings.getInt(ANIMATION_ALERT_ON_CYCLE_TIME) : 1;
             break;
-        case 5: 
+        case AlertModes::DRONES:
             color = animation.colorFromHex(settings.getString(COLOR_DRONES));
             startBrightness = led.brightnessRelative(settings.getInt(BRIGHTNESS_DRONES));
             animType = (increase) ? settings.getInt(ANIMATION_DRONE_TYPE) : AnimationTypes::ONE_WAY_BLEND_FADE;
             period = (increase) ? settings.getInt(ANIMATION_DRONE_CYCLE_TIME) : 3000;
             cycles = (increase) ? (settings.getInt(DRONE_TIME) * 1000)/settings.getInt(ANIMATION_DRONE_CYCLE_TIME) : 1; 
             break;
-        case 6:
+        case AlertModes::MISSILES:
             color = animation.colorFromHex(settings.getString(COLOR_MISSILES));
             startBrightness = led.brightnessRelative(settings.getInt(BRIGHTNESS_MISSILES));
             animType = (increase) ? settings.getInt(ANIMATION_MISSILE_TYPE) : AnimationTypes::ONE_WAY_BLEND_FADE;
             period = (increase) ? settings.getInt(ANIMATION_MISSILE_CYCLE_TIME) : 3000;
             cycles = (increase) ? (settings.getInt(MISSILE_TIME) * 1000)/settings.getInt(ANIMATION_MISSILE_CYCLE_TIME) : 1; 
             break;
-        case 7:
+        case AlertModes::KABS:
             color = animation.colorFromHex(settings.getString(COLOR_KABS));
             startBrightness = led.brightnessRelative(settings.getInt(BRIGHTNESS_KABS));
             animType = (increase) ? settings.getInt(ANIMATION_KAB_TYPE) : AnimationTypes::ONE_WAY_BLEND_FADE;
             period = (increase) ? settings.getInt(ANIMATION_KAB_CYCLE_TIME) : 3000;
             cycles = (increase) ? (settings.getInt(KAB_TIME) * 1000)/settings.getInt(ANIMATION_KAB_CYCLE_TIME) : 1;
             break;
-        case 8:
+        case AlertModes::BALLISTIC:
             color = animation.colorFromHex(settings.getString(COLOR_BALLISTIC));
             startBrightness = led.brightnessRelative(settings.getInt(BRIGHTNESS_BALLISTIC));
             animType = (increase) ? settings.getInt(ANIMATION_BALLISTIC_TYPE) : AnimationTypes::ONE_WAY_BLEND_FADE;
             period = (increase) ? settings.getInt(ANIMATION_BALLISTIC_CYCLE_TIME) : 3000;
             cycles = (increase) ? (settings.getInt(BALLISTIC_TIME) * 1000)/settings.getInt(ANIMATION_BALLISTIC_CYCLE_TIME)  : 1;
             break;
-        case 9:
+        case AlertModes::EXPLOSION:
             color = animation.colorFromHex(settings.getString(COLOR_EXPLOSION));
             startBrightness = led.brightnessRelative(settings.getInt(BRIGHTNESS_EXPLOSION));
             animType = (increase) ? settings.getInt(ANIMATION_EXPLOSION_TYPE) : AnimationTypes::ONE_WAY_BLEND_FADE;
             period = (increase) ? settings.getInt(ANIMATION_EXPLOSION_CYCLE_TIME) : 3000;
             cycles = (increase) ? (settings.getInt(EXPLOSION_TIME) * 1000)/settings.getInt(ANIMATION_EXPLOSION_CYCLE_TIME)  : 1;
             break;
-        case 10:
+        case AlertModes::RECON_DRONES:
             color = animation.colorFromHex(settings.getString(COLOR_RECON_DRONES));
             startBrightness = led.brightnessRelative(settings.getInt(BRIGHTNESS_RECON_DRONES));
             animType = (increase) ? settings.getInt(ANIMATION_RECON_DRONE_TYPE) : AnimationTypes::ONE_WAY_BLEND_FADE;
             period = (increase) ? settings.getInt(ANIMATION_RECON_DRONE_CYCLE_TIME) : 3000;
             cycles = (increase) ? (settings.getInt(RECON_DRONE_TIME) * 1000)/settings.getInt(ANIMATION_RECON_DRONE_CYCLE_TIME)  : 1;
+            break;
+        case AlertModes::ALERT_LOW:
+            color = animation.colorFromHex(settings.getString(COLOR_ALERT_LOW));
+            startBrightness = led.brightnessRelative(settings.getInt(BRIGHTNESS_ALERT_LOW));
+            animType = (increase) ? settings.getInt(ANIMATION_ALERT_LOW_TYPE) : AnimationTypes::ONE_WAY_BLEND_FADE;
+            period = (increase) ? settings.getInt(ANIMATION_ALERT_LOW_CYCLE_TIME) : 3000;
+            cycles = (increase) ? (settings.getInt(ALERT_LOW_TIME) * 1000)/settings.getInt(ANIMATION_ALERT_LOW_CYCLE_TIME) : 1;
             break;
         default:
             LOG.printf("[ANIMATION] LED %d: unknown bit\n", led_position);
@@ -953,10 +978,19 @@ void animateLed(Adafruit_NeoPixel* strip, int map_mode, int led_position, int bi
     int* ledsPtr = nullptr;
 
     if (strip == strip_main) {
+        // Прив'язка яскравості домашнього регіону стосується лише strip_main.
+        // region_id ненадійний при відбої (findHighestBitForLedFlat повертає 0,
+        // якщо жоден регіон LED не має активної тривоги) — перевіряємо реальну належність LED до регіонів.
+        if (isLedInHomeDistrict(led_position)) {
+            startBrightness = led.homeDistrictBrightness(startBrightness);
+        }
         ledsIdx[0] = led_position;
         ledsPtr = ledsIdx;
         ledCount = 1;
     } else if (strip == strip_bg) {
+        // На фоновій стрічці (режим "Домашній регіон") яскравість завжди керується
+        // "Фонова стрічка" + її прив'язкою, а не яскравістю конкретного типу тривоги.
+        startBrightness = led.bgBrightness();
         ledsPtr = allLedsBg.data();
         ledCount = strip->numPixels();
     } else if (strip == strip_service) {
@@ -1072,8 +1106,7 @@ void onMessageCallback(WebsocketsMessage msg) {
         size_t count = bodyLen / RECORD_SZ;
         const uint8_t* ptr = data + HEADER_SZ;
 
-        LOG.printf("[WEBSOCKET] TYPE_NOTIFICATIONS_BATCH data processing\n");
-
+        size_t notMapped = 0;
         for (size_t i = 0; i < count; ++i) {
             uint16_t region_id = uint16_t(ptr[0]) | (uint16_t(ptr[1]) << 8);
             uint16_t flags16   = uint16_t(ptr[2]) | (uint16_t(ptr[3]) << 8);
@@ -1081,27 +1114,25 @@ void onMessageCallback(WebsocketsMessage msg) {
 
             const RegionLedMapMeta* meta = getRegionEntry(region_id);
             if (!meta) {
-                LOG.printf("[WEBSOCKET] notification region %d:\t\t0x%04X skipped - not in map\n", region_id, flags16);
+                notMapped++;
                 continue;
             }
-            LOG.printf("[WEBSOCKET] notification region %d:\t\t0x%04X\n", region_id, flags16);
 
             // Знаходимо поточний найвищий alert-bit для LEDs цього регіону з кешу
             // (без heap — ledBitCache вже містить актуальний стан після ALERTS_BATCH)
-            int highestBitRegion = -1;
+            int highestBitRegion = AlertModes::NO_ALERT;
             const uint16_t* leds = getRegionLeds(meta);
             for (uint8_t j = 0; j < meta->led_count; ++j) {
                 int led = (int)leds[j];
                 if (led < 0 || led >= MAX_LEDS_STRIP_MAIN) continue;
                 int8_t bit = ledBitCache[led];
-                if (bit != -1 && (highestBitRegion == -1 || hasHigherPriority((int)bit, highestBitRegion))) {
+                if (bit != AlertModes::NO_ALERT && (highestBitRegion == AlertModes::NO_ALERT || hasHigherPriority((int)bit, highestBitRegion))) {
                     highestBitRegion = (int)bit;
                 }
             }
 
             // Notification bit — false: не вимагати наявності bit 0 (air alert)
-            int actualBitDiff = findHighestBit16(flags16, false);
-            LOG.printf("[WEBSOCKET]   highestBitRegion %d, actualBitDiff %d\n", highestBitRegion, actualBitDiff);
+            int actualBitDiff = findHighestExistingAndEnabledBit(flags16, false);
 
             // Анімуємо тільки якщо нотифікація має вищий пріоритет, ніж поточна тривога
             if (hasHigherPriority(actualBitDiff, highestBitRegion)) {
@@ -1118,6 +1149,7 @@ void onMessageCallback(WebsocketsMessage msg) {
                 }
             }   
         }
+        LOG.printf("[WEBSOCKET] TYPE_NOTIFICATIONS_BATCH: %u regions, %u not in map\n", (unsigned)count, (unsigned)notMapped);
     }
 
 
@@ -1151,7 +1183,15 @@ void onMessageCallback(WebsocketsMessage msg) {
         size_t count = bodyLen / RECORD_SZ;
         const uint8_t* ptr = data + HEADER_SZ + HASH_SZ;
 
+        // Перший пакет сеансу - повний стан, але сервер шле лише регіони з тривогою: без очищення тривоги,
+        // зняті під час тихого реконекту (мапу тоді не очищено), лишились би на мапі назавжди.
+        // ledBitCache перебудовується з alertsFlat в init-обробці нижче.
+        if (!isFirstDataFetchCompleted) {
+            memset(alertsFlat, 0, sizeof(alertsFlat));
+        }
+
         // ── Фаза 1: оновити alertsFlat, позначити dirty LED ──────────────────
+        size_t notMapped = 0, changed = 0;
         for (size_t i = 0; i < count; ++i) {
             uint16_t region_id = uint16_t(ptr[0]) | (uint16_t(ptr[1]) << 8);
             uint16_t flags16   = uint16_t(ptr[2]) | (uint16_t(ptr[3]) << 8);
@@ -1160,21 +1200,19 @@ void onMessageCallback(WebsocketsMessage msg) {
             // getRegionEntry перевіряє наявність у currentMap (region_id — довільний ID, не індекс)
             const RegionLedMapMeta* meta = getRegionEntry(region_id);
             if (!meta) {
-                LOG.printf("[WEBSOCKET] alert region %d:\t\t0x%04X skipped - not in map\n", region_id, flags16);
+                notMapped++;
                 continue;
             }
             int flat_idx = getRegionFlatIdx(region_id);  // позиція в currentMap.meta (0..currentMap.size-1)
             if (flat_idx < 0 || flat_idx >= (int)(MAX_REGIONS + 1)) {
-                LOG.printf("[WEBSOCKET] alert region %d:\t\t0x%04X skipped - invalid flat_idx %d\n",
-                        region_id, flags16, flat_idx);
+                LOG.printf("[WEBSOCKET] alert region %d: invalid flat_idx %d\n", region_id, flat_idx);
                 continue;
             }
 
             if (alertsFlat[flat_idx] == flags16) {
                 continue; // нічого не змінилось
             }
-            LOG.printf("[WEBSOCKET] alert region %d:\t\t0x%04X -> 0x%04X\n",
-                       region_id, alertsFlat[flat_idx], flags16);
+            changed++;
 
             // Позначаємо dirty LED (бітсет: 1 bit на LED, без зайвого масиву s_ledOldBit)
             // ledBitCache[led] ще не змінюється до фази 2 — тому він є "старим" значенням
@@ -1187,6 +1225,9 @@ void onMessageCallback(WebsocketsMessage msg) {
 
             alertsFlat[flat_idx] = flags16; // оновлюємо одразу
         }
+
+        LOG.printf("[WEBSOCKET] TYPE_ALERTS_BATCH: %u regions, %u changed, %u not in map\n",
+                   (unsigned)count, (unsigned)changed, (unsigned)notMapped);
 
         // ── Фаза 2: обчислити нові біти і запустити анімації ─────────────────
         if (isFirstDataFetchCompleted) {
@@ -1201,8 +1242,6 @@ void onMessageCallback(WebsocketsMessage msg) {
                 if (newBit == oldBit) continue; // bit не змінився
 
                 bool increase = hasHigherPriority((int)newBit, (int)oldBit);
-                LOG.printf("[WEBSOCKET] LED %d: bit %d -> %d (%s), region %d\n",
-                           led, oldBit, newBit, increase ? "increase" : "decrease", new_region);
                 animateLed(strip_main, MapModes::ALERT, led, (int)newBit, (int)oldBit, new_region, increase);
 
                 ledBitCache[led] = newBit;
@@ -1219,7 +1258,7 @@ void onMessageCallback(WebsocketsMessage msg) {
                 } else {
                     LOG.printf("[WEBSOCKET] Home district: region %d bit %d decrease\n",
                                settings.getInt(HOME_DISTRICT), localAlertBit);
-                    if (localAlertBit == -1) alertAction(localAlertBit, settings.getInt(HOME_DISTRICT));
+                    if (localAlertBit == AlertModes::NO_ALERT) alertAction(localAlertBit, settings.getInt(HOME_DISTRICT));
                 }
                 animateLed(strip_bg, MapModes::ALERT, 0, localAlertBit, alertBit, settings.getInt(HOME_DISTRICT), homeIncrease);
                 updateSirenIfNeeded(localAlertBit);
@@ -1234,6 +1273,10 @@ void onMessageCallback(WebsocketsMessage msg) {
         // ── Init-fetch: перший пакет після підключення ────────────────────────
         if (!isFirstDataFetchCompleted) {
             LOG.printf("[WEBSOCKET] TYPE_ALERTS_BATCH init processing\n");
+            if (wsClearLostAnim) {
+                animation.clearAllAnimations();
+                wsClearLostAnim = false;
+            }
 
             // Заповнюємо кеш після першого повного стану
             rebuildLedBitCache();
@@ -1293,7 +1336,7 @@ void onMessageCallback(WebsocketsMessage msg) {
         // Розбираємо count записів по RECORD_LZ
         const uint8_t* ptr = data + HEADER_SZ;
 
-        LOG.printf("[WEBSOCKET] TYPE_WEATHER_BATCH data processing\n");
+        LOG.printf("[WEBSOCKET] TYPE_WEATHER_BATCH: %u regions\n", (unsigned)count);
 
         memset(temperatureFlat, TEMP_NO_DATA, sizeof(temperatureFlat)); // очищаємо попередні дані
 
@@ -1302,7 +1345,6 @@ void onMessageCallback(WebsocketsMessage msg) {
             uint8_t flags8 = ptr[2]; // flags8 займає 1 байт
             int idx = getRegionFlatIdx(region_id);
             if (idx >= 0 && idx < (int)(MAX_REGIONS + 1)) temperatureFlat[idx] = flags8; // Зберігаємо температуру для регіону
-            LOG.printf("[WEBSOCKET] weather region %u:\tflags8=%u\n", region_id, flags8);
             ptr += RECORD_LZ; // перехід до наступного запису (2B region_id + 1B flags8)
         }
 
@@ -1384,7 +1426,7 @@ void onMessageCallback(WebsocketsMessage msg) {
         size_t count = bodyLen / RECORD_LZ;
         const uint8_t* ptr = data + HEADER_SZ;
 
-        LOG.printf("[WEBSOCKET] TYPE_ENERGY_BATCH data processing\n");
+        LOG.printf("[WEBSOCKET] TYPE_ENERGY_BATCH: %u regions\n", (unsigned)count);
 
         memset(energyFlat, 0, sizeof(energyFlat));
 
@@ -1393,7 +1435,6 @@ void onMessageCallback(WebsocketsMessage msg) {
             uint8_t status = ptr[2]; // статус займає 1 байт
             int idx = getRegionFlatIdx(region_id);
             if (idx >= 0 && idx < (int)(MAX_REGIONS + 1)) energyFlat[idx] = status;
-            LOG.printf("[WEBSOCKET] energy region %u:\tstatus=%u\n", region_id, status);
             ptr += RECORD_LZ;
         }
 
@@ -1414,7 +1455,7 @@ void onMessageCallback(WebsocketsMessage msg) {
         size_t count = bodyLen / RECORD_SZ;
         const uint8_t* ptr = data + HEADER_SZ;
 
-        LOG.printf("[WEBSOCKET] TYPE_RADIATION_BATCH data processing\n");
+        LOG.printf("[WEBSOCKET] TYPE_RADIATION_BATCH: %u regions\n", (unsigned)count);
 
         memset(radiationFlat, 0, sizeof(radiationFlat));
 
@@ -1423,7 +1464,6 @@ void onMessageCallback(WebsocketsMessage msg) {
             uint16_t value = uint16_t(ptr[2]) | (uint16_t(ptr[3]) << 8); // значення займає 2 байти
             int idx = getRegionFlatIdx(region_id);
             if (idx >= 0 && idx < (int)(MAX_REGIONS + 1)) radiationFlat[idx] = value;
-            LOG.printf("[WEBSOCKET] radiation region %u:\tvalue=%u\n", region_id, value);
             ptr += RECORD_SZ;
         }
 
@@ -1489,7 +1529,11 @@ void onEventsCallback(WebsocketsEvent event, String data) {
         //websocket.close();
         auto reason = websocket.getCloseReason();
         logWebsocketCloseReason(reason);
-        delay(500);
+        if (wsManualReconnect) {
+            wsManualReconnect = false;
+        } else if (wsConnectedAt != 0) {
+            scheduleReconnect(reason == websockets::CloseReason_PolicyViolation);
+        }
         LOG.printf("[MEMORY] Heap after close: %u\n", ESP.getFreeHeap());
     } else if (event == WebsocketsEvent::GotPing) {
         LOG.printf("[WEBSOCKET] ping, payload: [%s], len: %d\n", data.c_str(), data.length());
@@ -1499,10 +1543,27 @@ void onEventsCallback(WebsocketsEvent event, String data) {
     }
 }
 
+// Плануємо наступну спробу підключення (backoff + jitter, див. JaamBackoff.h)
+void scheduleReconnect(bool policyClose) {
+    bool stable = wsConnectedAt != 0 && millis() - wsConnectedAt >= WS_RECONNECT_STABLE_MS;
+    wsConnectedAt = 0;
+    uint32_t delayMs = wsBackoffStep(wsReconnectDelayMs, stable, policyClose, randomJitterPct());
+    wsNextConnectAt = millis() + delayMs;
+    wsBackoffActive = true;
+    LOG.printf("[WEBSOCKET] next connect attempt in %u s (stable=%d, policyClose=%d)\n", (delayMs + 500) / 1000, stable, policyClose);
+}
+
 void socketConnect() {
     LOG.printf("[WEBSOCKET] connection start...\n");
+    // Старе з'єднання (якщо є) закриється тут і не має рахуватися ще раз. Але якщо воно було стабільним
+    // (зависло після довгої роботи), backoff скидаємо тут: далі wsConnectedAt вже 0 і scheduleReconnect
+    // вважав би його нестабільним, тож затримка лишилась би високою.
+    if (wsConnectedAt != 0 && millis() - wsConnectedAt >= WS_RECONNECT_STABLE_MS) {
+        wsReconnectDelayMs = WS_RECONNECT_MIN_MS;
+    }
+    wsConnectedAt = 0;
+    wsAttempt++;
     servicePin(DATA);
-    display.showServiceMessage("підключення...", "Сервер даних");
     alertsHash = 0;
     websocket.onMessage(onMessageCallback);
     websocket.onEvent(onEventsCallback);
@@ -1519,9 +1580,13 @@ void socketConnect() {
     if (websocket.available()) {
         websocketConnected = true;
         servicePin(DATA);
-        if (websocketReconnect) {
-            animation.clearAllAnimations();
+        // Тихий реконект (мапу не очищено): новий сеанс починається з повного стану, а не з дельти до старого хешу
+        isFirstDataFetchCompleted = false;
+        wsClearLostAnim = true;
+        if (websocketReconnect || wsLostShown) {
+            // Індикацію втрати лишаємо до першого пакета даних: інакше між підключенням і даними мапа блимає порожньою
             websocketReconnect = false;
+            wsLostShown = false;
         }
         LOG.printf("[WEBSOCKET] connection time - %d ms\n", millis() - startTime);
         char chipIdInfo[25];
@@ -1535,14 +1600,21 @@ void socketConnect() {
         char userInfo[250];
         JsonDocument userInfoJson;
         userInfoJson["legacy"] = settings.getInt(HARDWARE);
+        // The chip model, reported by the chip itself. Until now the server could only guess it from
+        // the -s3/-c3 suffix of the version string, so builds without that suffix read as plain ESP32
+        // and the answer depended on the firmware build rather than on the hardware.
+        userInfoJson["chip"] = ESP.getChipModel();
+        userInfoJson["rev"] = ESP.getChipRevision();
         snprintf(userInfo, sizeof(userInfo), "user_info:%s", userInfoJson.as<String>().c_str());
         LOG.printf("[WEBSOCKET] %s\n", userInfo);
         websocket.send(userInfo);
         websocket.ping("A");
         lastWebsocketConnectTime  = millis();
+        wsConnectedAt = lastWebsocketConnectTime ? lastWebsocketConnectTime : 1;
+        wsAttempt = 0;
         display.showServiceMessage("підключено!", "Сервер даних", 3000);
     } else {
-        display.showServiceMessage("недоступний", "Сервер даних", 3000);
+        scheduleReconnect(false);
     }
 }
 
@@ -1952,15 +2024,54 @@ uint8_t getCurrentBrightnes() {
     }
     // режим яскравості 1: використовувати денну або нічну яскравість залежно від часу доби
     if (settings.getInt(BRIGHTNESS_MODE) == 1) {
-        return isItNightNow() ? settings.getInt(BRIGHTNESS_NIGHT) : settings.getInt(BRIGHTNESS_DAY);
+        bool isNight = isItNightNow();
+        // Логуємо визначений стан один раз і далі тільки самі переходи, а не кожну перевірку
+        static int timeNightActive = -1; // -1 - стан ще не визначався
+        if (timeNightActive != (int)isNight) {
+            LOG.printf("[BRIGHTNESS] %s %s mode by time (current hour: %d, night from %d, day from %d)\n",
+                       timeNightActive < 0 ? "Initial" : "Switched to", isNight ? "night" : "day",
+                       timeClient.hour(), settings.getInt(NIGHT_START), settings.getInt(DAY_START));
+            timeNightActive = isNight;
+        }
+        return isNight ? settings.getInt(BRIGHTNESS_NIGHT) : settings.getInt(BRIGHTNESS_DAY);
     }
     // режим яскравості 2: використовувати денну або нічну яскравість залежно від рівня освітлення (якщо є датчик освітлення)
     if (settings.getInt(BRIGHTNESS_MODE) == 2 && lightSensor.isLightSensorAvailable()) {
         float lightLevel = lightSensor.getLightLevel();
-        int threshold = settings.getInt(NIGHT_MODE_LIGHT_THRESHOLD);
+        // Захист від від'ємного порогу (може бути збережений в обхід валідації налаштувань напряму через API)
+        int threshold = max(0, settings.getInt(NIGHT_MODE_LIGHT_THRESHOLD));
+        // Односторонній гістерезис, щоб дрейф показань сенсора біля межі не смикав яскравість туди-сюди:
+        // в ніч переходимо рівно за порогом (як налаштував користувач), а назад у день - із запасом 20% (мінімум 1 люкс).
+        // Смуга росте тільки вгору, тому гістерезис працює і на малих порогах (в тому числі 1 люкс)
+        int margin = threshold > 0 ? max(1, threshold / 5) : 0;
+        int dayThreshold = threshold + margin;
+        // Стан зберігається між викликами; початкове значення (день) коригується на першому ж вимірі нижче порогу
+        static bool sensorNightActive = false;
+        static bool sensorStateLogged = false;
+        static bool sensorInvalidLogged = false;
         // Визначаємо день/ніч за рівнем освітлення
         if (!isnan(lightLevel)) {
-            return lightLevel < threshold ? settings.getInt(BRIGHTNESS_NIGHT) : settings.getInt(BRIGHTNESS_DAY);
+            sensorInvalidLogged = false;
+            bool wasNight = sensorNightActive;
+            if (sensorNightActive) {
+                if (lightLevel > dayThreshold) sensorNightActive = false;
+            } else {
+                if (lightLevel < threshold) sensorNightActive = true;
+            }
+            // Логуємо визначений стан один раз і далі тільки самі переходи, а не кожну перевірку
+            if (!sensorStateLogged || wasNight != sensorNightActive) {
+                LOG.printf("[BRIGHTNESS] %s %s mode by light sensor: %.1f lux (night below %d lux, day above %d lux)\n",
+                           sensorStateLogged ? "Switched to" : "Initial", sensorNightActive ? "night" : "day",
+                           lightLevel, threshold, dayThreshold);
+                sensorStateLogged = true;
+            }
+            return sensorNightActive ? settings.getInt(BRIGHTNESS_NIGHT) : settings.getInt(BRIGHTNESS_DAY);
+        }
+        // Датчик визначився, але показання невалідне - інакше мовчки віддали б основну яскравість.
+        // Логуємо один раз, а не двічі на секунду, і знову дозволяємо лог після відновлення сенсора
+        if (!sensorInvalidLogged) {
+            sensorInvalidLogged = true;
+            LOG.printf("[BRIGHTNESS] Light sensor gave no valid reading, falling back to main brightness\n");
         }
     }
     // За замовчуванням повертаємо основну яскравість
@@ -2027,6 +2138,7 @@ void initSettings() {
             // Кольори та зовнішній вигляд (адаптація + анімації)
             case COLOR_CLEAR:
             case COLOR_ALERT:
+            case COLOR_ALERT_LOW:
             case COLOR_EXPLOSION:
             case COLOR_MISSILES:
             case COLOR_DRONES:
@@ -2048,19 +2160,29 @@ void initSettings() {
             case ENERGY_COLOR_UNKNOWN:
             case RADIATION_MAX:
             case RADIATION_COLOR_UNKNOWN:
+                adaptStripColorsAndBrightness();
+                handleAdaptAnimationColors();
+                handleAdaptAnimationBrightness();
+                break;
+
             case ENABLE_KABS:
             case ENABLE_MISSILES:
             case ENABLE_DRONES:
             case ENABLE_RECON_DRONES:
             case ENABLE_BALLISTIC:
             case ENABLE_EXPLOSIONS:
+                // Зміна дозволу типу міняє результат isAlertBitEnabled → ledBitCache
+                // застарів. Перебудова ПЕРЕД adapt* (вони читають кеш).
+                rebuildLedBitCache();
                 adaptStripColorsAndBrightness();
+                handleUpdateHomeAlertBit();
                 handleAdaptAnimationColors();
                 handleAdaptAnimationBrightness();
                 break;
             
             // Домашній регіон (кольори + анімації + оновлення бітів)
             case HOME_DISTRICT:
+                rebuildLedHomeDistrictCache();
                 adaptStripColorsAndBrightness();
                 handleAdaptAnimationColors();
                 handleUpdateHomeAlertBit();
@@ -2083,6 +2205,7 @@ void initSettings() {
             case BRIGHTNESS_MAX:
             case BRIGHTNESS_MAX_ACCEPT:
             case BRIGHTNESS_ALERT:
+            case BRIGHTNESS_ALERT_LOW:
             case BRIGHTNESS_CLEAR:
             case BRIGHTNESS_EXPLOSION:
             case BRIGHTNESS_MISSILES:
@@ -2091,7 +2214,9 @@ void initSettings() {
             case BRIGHTNESS_KABS:
             case BRIGHTNESS_BALLISTIC:
             case BRIGHTNESS_HOME_DISTRICT:
+            case BIND_HOME_DISTRICT_BRIGHTNESS:
             case BRIGHTNESS_BG:
+            case BIND_BG_BRIGHTNESS:
             case BRIGHTNESS_ANIMATION_END:
             case BRIGHTNESS_LAMP:
             case BRIGHTNESS_SERVICE:
@@ -2103,6 +2228,7 @@ void initSettings() {
             // Час анімацій
             case ANIMATION_ALERT_ON_CYCLE_TIME:
             case ANIMATION_ALERT_OFF_CYCLE_TIME:
+            case ANIMATION_ALERT_LOW_CYCLE_TIME:
             case ANIMATION_DRONE_CYCLE_TIME:
             case ANIMATION_RECON_DRONE_CYCLE_TIME:
             case ANIMATION_MISSILE_CYCLE_TIME:
@@ -2115,6 +2241,7 @@ void initSettings() {
             // Тип анімацій
             case ANIMATION_ALERT_ON_TYPE:
             case ANIMATION_ALERT_OFF_TYPE:
+            case ANIMATION_ALERT_LOW_TYPE:
             case ANIMATION_DRONE_TYPE:
             case ANIMATION_RECON_DRONE_TYPE:
             case ANIMATION_MISSILE_TYPE:
@@ -2306,6 +2433,10 @@ void initSettings() {
                 case ANIMATION_ALERT_OFF_CYCLE_TIME:
                 case COLOR_CLEAR:
                     eventType = AlertModes::NO_ALERT; break;
+                case ANIMATION_ALERT_LOW_TYPE:
+                case ANIMATION_ALERT_LOW_CYCLE_TIME:
+                case COLOR_ALERT_LOW:
+                    eventType = AlertModes::ALERT_LOW; break;
                 case ANIMATION_EXPLOSION_TYPE:
                 case ANIMATION_EXPLOSION_CYCLE_TIME:
                 case COLOR_EXPLOSION:
@@ -2449,6 +2580,7 @@ void initMapping() {
     LOG.printf("[INIT] Init mapping\n");
     // Ініціалізуємо мапінг регіонів
     generateCurrentRegionMap(hardwareConfig);
+    rebuildLedHomeDistrictCache();
     // Ініціалізуємо кольори задніх LED
     generateBgLedColorsMap();
 }
@@ -2477,6 +2609,13 @@ void initTime() {
 }
 
 void initMDNS() {
+    // Повторний begin() при кожному поверненні Wi-Fi гонить з внутрішнім probe mDNS (пошкодження купи); ESP-IDF сам перезапускає mDNS на новий IP
+    static bool mdnsInitialized = false;
+    if (mdnsInitialized) {
+        LOG.printf("[INIT] mDNS already initialized, skipping...\n");
+        return;
+    }
+    mdnsInitialized = true;
     LOG.printf("[INIT] Init mDNS\n");
     mdnsService.setSettings(&settings);
     mdnsService.setDeviceInfo(chipID, fwUpdate.getCurrentVersion());
@@ -2801,50 +2940,78 @@ void checkMinuteOfSilence()
     }
 }
 
+// Очищає мапу й запускає RUNNING_LIGHT до першого пакета даних після підключення (знімає wsClearLostAnim).
+// Сервер недоступний: червоний вогник на тьмяно-зеленому; Wi-Fi недоступний: бурштиновий на тьмяно-синьому.
+void showConnectionLost(bool wifiLost) {
+    websocketReconnect = true;
+    wsLostShown = true;
+    wsLostWifi = wifiLost;
+    wsClearLostAnim = false;
+    if (wifiLost) wsConnectedAt = 0; // час без Wi-Fi не рахується як тривалість з'єднання
+    clearAllAlertsMaps();
+    clearAllWeatherMaps();
+    clearAllEnergyMaps();
+    clearAllRadiationMaps();
+    isFirstDataFetchCompleted = false;
+    animation.clearAllAnimations();
+    animation.createAnimation(
+        AnimationTypes::RUNNING_LIGHT,
+        strip_main,
+        MapModes::ALERT,
+        {}, // not used in RUNNING_LIGHT
+        0,
+        wifiLost ? 0xFF8000 : 0xFF0000,
+        wifiLost ? 0x000040 : 0x004000, // тьмяний фон (~25%), щоб вогник читався; обидва множаться на яскравість мапи
+        2000, // період одного кола, мс
+        UINT32_MAX, // до першого пакета даних
+        50,
+        led.brightnessRelative(100) // поточна яскравість мапи
+    );
+}
+
 void websocketProcess() {
+    static bool wifiWasDown = false;
+    static uint32_t wifiDownAt = 0;
+    static uint32_t wifiBackAt = 0;
+    static bool wifiBackValid = false; // wifiBackAt чинний лише до першого вдалого підключення до сервера
     if (!wifi.isConnected()) {
         LOG.printf("[WEBSOCKET] Reconnecting... WiFi not connected\n");
+        if (!wifiWasDown) { wifiWasDown = true; wifiDownAt = millis(); }
+        // як і для сервера: перші WS_LOST_AFTER_MS тихо, щоб швидкий реконект лишився непомітним
+        if ((!wsLostShown || !wsLostWifi) && millis() - wifiDownAt > WS_LOST_AFTER_MS) showConnectionLost(true);
         return;
     }
+    if (wifiWasDown) { wifiWasDown = false; wifiBackAt = millis(); wifiBackValid = true; }
     //if (millis() - websocketLastPingTime > 30000 && !websocketReconnect) {
-    if (millis() - websocketLastPingTime > settings.getInt(WS_ALERT_TIME) && !websocketReconnect) {
-        LOG.printf("[WEBSOCKET] websocketReconnect = true; Reason: no ping/pong from server (WS_ALERT_TIME)\n");
-        websocketReconnect = true;
-        clearAllAlertsMaps();
-        clearAllWeatherMaps();
-        clearAllEnergyMaps();
-        clearAllRadiationMaps();
-        isFirstDataFetchCompleted = false;
-        animation.clearAllAnimations();
-        //int positions[] = {}; // not used in RUNNING_LIGHT
-        animation.createAnimation(
-            AnimationTypes::RUNNING_LIGHT,
-            strip_main,  
-            MapModes::ALERT,       
-            {}, // not used in RUNNING_LIGHT        
-            0,            
-            0xFF0000,      
-            0x001100,        
-            1000,
-            180,
-            50,
-            200
-        );
+    bool connected = websocket.available(); // може сам викликати ConnectionClosed і запланувати затримку
+    uint32_t silentMs = millis() - websocketLastPingTime;
+    // нема з'єднання WS_LOST_AFTER_MS, або з'єднання "висить" без пінгів WS_ALERT_TIME
+    // тиша без з'єднання рахується від повернення Wi-Fi, якщо той був відсутній менше WS_LOST_AFTER_MS (інакше вже показано)
+    if (connected) wifiBackValid = false;
+    uint32_t sinceWifi = millis() - wifiBackAt;
+    uint32_t sinceRef = (wifiBackValid && sinceWifi < silentMs) ? sinceWifi : silentMs;
+    bool lost = silentMs > settings.getInt(WS_ALERT_TIME) || (!connected && sinceRef > WS_LOST_AFTER_MS);
+    if (lost && !wsLostShown) {
+        LOG.printf("[WEBSOCKET] websocketReconnect = true; Reason: %s\n",
+                   connected ? "no ping/pong from server (WS_ALERT_TIME)" : "no connection for WS_LOST_AFTER_MS");
+        showConnectionLost(false);
     }
-    //if (millis() - websocketLastPingTime > 40000 && websocketReconnect) {
-    if (millis() - websocketLastPingTime > settings.getInt(WS_REBOOT_TIME) && websocketReconnect) {
+    // backoff: до wsNextConnectAt нову спробу не робимо, але reboot-watchdog нижче перевіряється завжди
+    if (!wsBackoffActive || (int32_t)(millis() - wsNextConnectAt) >= 0) {
+        wsBackoffActive = false;
+        if (!connected || websocketReconnect) {
+            LOG.printf("[WEBSOCKET] Reconnecting... %s\n", !connected ? "websocket.available() == false" : "websocketReconnect == true");
+            websocketConnected = false;
+            socketConnect();
+        }
+    }
+    // Wi-Fi повернувся, а спроба підключення до сервера не вдалася (або ще не настав її час): "сервер недоступний".
+    // Вдала спроба вже зняла wsLostShown, тож червоного спалаху перед підключенням немає.
+    if (wsLostShown && wsLostWifi) showConnectionLost(false);
+    // Вдала спроба скидає websocketReconnect, тож reboot лише якщо тиша триває попри спроби
+    if ((uint32_t)(millis() - websocketLastPingTime) > (uint32_t)settings.getInt(WS_REBOOT_TIME) && websocketReconnect) {
         LOG.printf("[WEBSOCKET] websocketReconnect = true; Reason: WS_REBOOT_TIME exceeded, will reboot\n");
         rebootDevice(3000, true);
-    }
-    if (!websocket.available()) {
-        LOG.printf("[WEBSOCKET] Reconnecting... websocket.available() == false\n");
-        websocketConnected = false;
-        socketConnect();
-    }
-    if (websocketReconnect) {
-        LOG.printf("[WEBSOCKET] Reconnecting... websocketReconnect == true\n");
-        websocketConnected = false;
-        socketConnect();
     }
 }
 
@@ -2947,6 +3114,7 @@ void handleAdaptAnimationType() {
 void handleRecalculateLeds() {
     LOG.printf("[SETTINGS] Recalculating LEDs\n");
     generateCurrentRegionMap(hardwareConfig);
+    rebuildLedHomeDistrictCache();
 }
 
 void handleReconnectStrips(bool main = false, bool bg = false, bool service = false) {
@@ -3084,7 +3252,10 @@ void reconfigureAll() {
 
 void requestReconfigureAll() {
     LOG.println("[SETTINGS] Requesting full system reconfiguration");
-    async.setTimeout(reconfigureAll, 500); // Додаємо невелику затримку перед початком повної переконфігурації
+    // Додаємо невелику затримку перед початком повної переконфігурації
+    if (async.setTimeout(reconfigureAll, 500) < 0) {
+        LOG.println("[SETTINGS] Failed to schedule reconfiguration: async pool is full");
+    }
 }
 
 void handleAdaptClimate() {
@@ -3137,18 +3308,29 @@ void handleUpdateNtpHost() {
     syncTime(3);
 }
 
-void handleReconnectWebsocket() {
+void handleReconnectWebsocket(bool resetBackoff) {
     LOG.printf("[SETTINGS] WebSocket server settings changed, reconnecting...\n");
     websocketConnected = false;
     websocketReconnect = true;
-    clearAllAlertsMaps();
-    clearAllWeatherMaps();
-    clearAllEnergyMaps();
-    clearAllRadiationMaps();
-    isFirstDataFetchCompleted = false;
+    if (resetBackoff) { // зміна сервера: чужі дані не показуємо; помилка протоколу лишає мапу, новий сеанс почнеться з повного стану
+        clearAllAlertsMaps();
+        clearAllWeatherMaps();
+        clearAllEnergyMaps();
+        clearAllRadiationMaps();
+        isFirstDataFetchCompleted = false;
+    }
     alertsHash = 0;
     if (websocket.available()) {
+        wsManualReconnect = true;
         websocket.close();
+        wsManualReconnect = false; // подія закриття вже спрацювала синхронно; прапор не має пережити close()
+    }
+    // після close(): якщо available() сам виявив обрив, його подія вже порахована і тут перекривається
+    if (resetBackoff) {
+        wsAttempt = 0;
+        wsConnectedAt = 0;
+        wsReconnectDelayMs = WS_RECONNECT_MIN_MS;
+        wsBackoffActive = false;
     }
 }
 
@@ -3173,7 +3355,9 @@ void requestPlayTestTrack(int trackId) {
 
 void requestWebsocketReconnect() {
     LOG.printf("[WEBSOCKET] Reconnection requested\n");
-    handleReconnectWebsocket();
+    // запит від протоколу (розрив hash-ланцюга, биті дані) іде через backoff, щоб не було швидкого циклу
+    handleReconnectWebsocket(false);
+    if (wsConnectedAt != 0) scheduleReconnect(false); // без з'єднання затримка вже запланована, не нарощуємо
 }
 
 void updateFirmware() {
@@ -3200,7 +3384,12 @@ void requestFirmwareUpdate(const char* firmwareId) {
     }
     
     LOG.printf("[FIRMWARE] Update requested for version: %s\n", versionToUse);
-    async.setTimeout(updateFirmware, 500); // Додаємо невелику затримку перед початком оновлення
+    // Додаємо невелику затримку перед початком оновлення
+    if (async.setTimeout(updateFirmware, 500) < 0) {
+        LOG.printf("[FIRMWARE] Failed to schedule update: async pool is full\n");
+        display.showServiceMessage("Потрібен перезапуск", "Помилка оновлення:", 5000);
+        fwUpdate.clearUpdateRequest();
+    }
 }
 
 void requestRecalculateLeds() {
@@ -3442,7 +3631,24 @@ void displayProcess()
         showMinOfSilenceScreen(1);
         return;
     }
-    // Show firmware update notification if available (Priority - 2)
+    // Show lost server connection (Priority - 2): інакше екран показує застарілі дані
+    if (wsLostShown) {
+        if (wsLostWifi) {
+            uint32_t inMs = wifi.reconnectInMs();
+            display.printMultilineMessage("перепідключення",
+                String("спроба ") + wifi.reconnectAttempt() + "/" + wifi.reconnectMax(),
+                inMs ? String("наступна через ") + (inMs + 999) / 1000 + " с" : String("підключення..."),
+                "", "Wi-Fi");
+        } else {
+            int32_t inMs = wsBackoffActive ? (int32_t)(wsNextConnectAt - millis()) : 0;
+            display.printMultilineMessage("перепідключення",
+                String("спроба ") + (wsAttempt + 1),
+                inMs > 0 ? String("наступна через ") + (inMs + 999) / 1000 + " с" : String("підключення..."),
+                "", "Сервер даних");
+        }
+        return;
+    }
+    // Show firmware update notification if available (Priority - 3)
     if (fwUpdate.isUpdateAvailable() && settings.getBool(NEW_FW_NOTIFICATION)) {
         showNewFirmwareNotification();
         return;

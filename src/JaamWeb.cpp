@@ -36,6 +36,7 @@ extern void requestRecalculateLeds();
 extern void requestAdaptColors();
 extern void requestToRegenerateBgColorMap();
 extern void requestWebsocketReconnect();
+extern void handleReconnectWebsocket(bool resetBackoff);
 extern void requestReconfigureAll();
 extern void requestRebootDevice();
 
@@ -243,7 +244,9 @@ static const ParamMapping ALL_PARAM_MAPPINGS[] = {
     {"brightness_kabs", BRIGHTNESS_KABS, TYPE_INT},
     {"brightness_ballistic", BRIGHTNESS_BALLISTIC, TYPE_INT},
     {"brightness_home_district", BRIGHTNESS_HOME_DISTRICT, TYPE_INT},
+    {"bind_home_district_brightness", BIND_HOME_DISTRICT_BRIGHTNESS, TYPE_BOOL},
     {"brightness_bg", BRIGHTNESS_BG, TYPE_INT},
+    {"bind_bg_brightness", BIND_BG_BRIGHTNESS, TYPE_BOOL},
     {"brightness_lamp", BRIGHTNESS_LAMP, TYPE_INT},
     {"brightness_service", BRIGHTNESS_SERVICE, TYPE_INT},
     {"brightness_animation_end", BRIGHTNESS_ANIMATION_END, TYPE_INT},
@@ -284,6 +287,7 @@ static const ParamMapping ALL_PARAM_MAPPINGS[] = {
     {"melody_on_ballistic", MELODY_ON_BALLISTIC, TYPE_INT},
     {"track_on_alert", TRACK_ON_ALERT, TYPE_INT},
     {"track_on_alert_end", TRACK_ON_ALERT_END, TYPE_INT},
+    {"track_on_alert_low", TRACK_ON_ALERT_LOW, TYPE_INT},
     {"track_on_explosion", TRACK_ON_EXPLOSION, TYPE_INT},
     {"track_on_drones", TRACK_ON_DRONES, TYPE_INT},
     {"track_on_recon_drones", TRACK_ON_RECON_DRONES, TYPE_INT},
@@ -293,6 +297,15 @@ static const ParamMapping ALL_PARAM_MAPPINGS[] = {
     {"track_clock_beep", TRACK_CLOCK_BEEP, TYPE_INT},
     {"track_clock_tick", TRACK_CLOCK_TICK, TYPE_INT},
     {"track_ua_anthem", TRACK_UA_ANTHEM, TYPE_INT},
+    
+    // Low-level air alert (bit 11)
+    {"alert_low_animation", ANIMATION_ALERT_LOW_TYPE, TYPE_INT},
+    {"alert_low_time", ALERT_LOW_TIME, TYPE_INT},
+    {"alert_low_cycle", ANIMATION_ALERT_LOW_CYCLE_TIME, TYPE_INT},
+    {"color_alert_low", COLOR_ALERT_LOW, TYPE_STRING},
+    {"brightness_alert_low", BRIGHTNESS_ALERT_LOW, TYPE_INT},
+    {"sound_on_alert_low", SOUND_ON_ALERT_LOW, TYPE_BOOL},
+    {"melody_on_alert_low", MELODY_ON_ALERT_LOW, TYPE_INT},
 
     // Legacy/unused parameters for compatibility
     {"district_mode_kyiv", DISTRICT_MODE_KYIV, TYPE_INT},
@@ -677,6 +690,7 @@ void JaamWeb::handleParameter() {
             
             // Додаткові дії для мелодій
             if (success && (settingType == MELODY_ON_ALERT || settingType == MELODY_ON_ALERT_END ||
+                settingType == MELODY_ON_ALERT_LOW ||
                 settingType == MELODY_ON_EXPLOSION || settingType == MELODY_ON_DRONES ||
                 settingType == MELODY_ON_MISSILES || settingType == MELODY_ON_KABS ||
                 settingType == MELODY_ON_BALLISTIC || settingType == MELODY_ON_RECON_DRONES)) {
@@ -1113,6 +1127,8 @@ void JaamWeb::begin(Adafruit_NeoPixel* strip_main, Adafruit_NeoPixel* strip_bg, 
     server.on("/alerts-info", HTTP_OPTIONS, [this]() { this->sendCrossOriginHeader(); });
     server.on("/logs-info", HTTP_GET, [this]() { if (!requireAuth()) return; this->handleLogsInfo(); });
     server.on("/logs-info", HTTP_OPTIONS, [this]() { this->sendCrossOriginHeader(); });
+    server.on("/logs-clear", HTTP_POST, [this]() { if (!requireAuth()) return; this->handleLogsClear(); });
+    server.on("/logs-clear", HTTP_OPTIONS, [this]() { this->sendCrossOriginHeader(); });
     server.on("/ui-schema/models", HTTP_GET, [this]() { if (!requireAuth()) return; this->handleUiSchemaModels(); });
     server.on("/ui-schema/models", HTTP_OPTIONS, [this]() { this->sendCrossOriginHeader(); });
     server.on("/ui-schema/sections", HTTP_GET, [this]() { if (!requireAuth()) return; this->handleUiSchemaSections(); });
@@ -1174,19 +1190,30 @@ void JaamWeb::handleAlertsInfo() {
 void JaamWeb::handleLogsInfo() {
     setCrossOrigin();
     
-    // Get limit from query parameter (default 100)
-    int limit = 100;
+    // Get limit from query parameter (defaults to the whole buffer)
+    int limit = JaamLogsManager::MAX_LOGS;
     if (server.hasArg("limit")) {
         String limitStr = server.arg("limit");
         int parsed = 0;
         if (parseStrictInt(limitStr, parsed)) {
-            limit = constrain(parsed, 10, 500);
+            limit = constrain(parsed, 10, JaamLogsManager::MAX_LOGS);
         }
     }
     
     String response = logsManager.getLogsJson(limit);
     sendCompressedJson(&server, response);
     response.clear();
+}
+
+void JaamWeb::handleLogsClear() {
+    if (!validateMutatingRequest()) return;
+    setCrossOrigin();
+
+    // Log before clearing: LOG is captured into the very buffer being cleared, so
+    // logging afterwards would leave the confirmation as its only entry
+    LOG.printf("[WEB] Clearing logs buffer\n");
+    logsManager.clearLogs();
+    server.send(200, "application/json", "{\"success\":true}");
 }
 
 void JaamWeb::handleMapData() {
@@ -1333,7 +1360,8 @@ void JaamWeb::handleUiPage() {
                 <h3>Логи пристрою</h3>
                 <div class='logs-buttons'>
                     <button class='logs-control-btn' id='logsToggleBtn' onclick='toggleLogStream()'>Показати</button>
-                    <button class='logs-control-btn logs-clear-btn' onclick='clearLogs()' title='Очистити логи'>✕</button>
+                    <button class='logs-control-btn' onclick='downloadLogs()' title='Зберегти логи у файл' aria-label='Зберегти логи у файл'>⤓</button>
+                    <button class='logs-control-btn logs-clear-btn' onclick='clearLogs()' title='Очистити логи' aria-label='Очистити логи'>✕</button>
                 </div>
             </div>
             <div class='logs-content' id='logsContent'>
@@ -1498,7 +1526,7 @@ void JaamWeb::handleSaveMap() {
         server.sendHeader("Location", "/map-editor", true);
         requestRecalculateLeds();
         requestAdaptColors();
-        requestWebsocketReconnect();
+        handleReconnectWebsocket(true); // дія користувача: без очікування backoff
         server.send(303);
     } else {
         LOG.printf("[WEB] Custom map saving error.\n");
@@ -2247,12 +2275,11 @@ void JaamWeb::handleWifiScanResults() {
     }
     JsonDocument doc;
     JsonArray arr = doc["networks"].to<JsonArray>();
-    int n = wifi->getScanCount();
-    for (int i = 0; i < n; i++) {
+    for (auto& net : wifi->getScanResults()) {
         JsonObject obj = arr.add<JsonObject>();
-        obj["ssid"] = wifi->getScanSSID(i);
-        obj["rssi"] = wifi->getScanRSSI(i);
-        obj["open"] = wifi->isScanOpen(i);
+        obj["ssid"] = net.ssid;
+        obj["rssi"] = net.rssi;
+        obj["open"] = net.open;
     }
     server.send(200, "application/json", doc.as<String>());
 }

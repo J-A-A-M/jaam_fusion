@@ -217,8 +217,10 @@ function updateAlertsInfo() {
             if (!alertsDetailsPanel) return;
             
             const alertTypes = [
-                {key: 'air', label: 'Повітряна тривога', 
+                {key: 'air', label: 'Повітряна тривога (високий рівень)',
                  icon: '<svg class="alert-detail-icon" viewBox="0 0 38 38" fill="none"><defs><clipPath id="clip0_1253_836"><rect width="24" height="24" fill="white" transform="translate(7 7)"/></clipPath></defs><circle cx="19" cy="19" r="19" fill="#D55B50"/><g clip-path="url(#clip0_1253_836)"><path fill-rule="evenodd" clip-rule="evenodd" d="M23.1813 12.3365L23.4098 8.798L24.6992 7.50708L25.8692 9.64465L23.1813 12.3365ZM10.161 23.9349C10.1088 23.9926 10.0586 24.0535 10.0106 24.1177C8.82995 25.6952 8.22721 27.0553 7.92452 28.0985C7.54354 29.4114 8.58945 30.4574 9.90208 30.0752C10.9451 29.7716 12.3049 29.167 13.8817 27.9826C13.9451 27.9349 14.0055 27.8851 14.0627 27.8333C14.69 27.3603 15.3494 26.7923 16.0747 26.0659L11.935 21.9264C11.2079 22.6546 10.6339 23.3054 10.161 23.9349ZM29.2034 14.5938L25.6678 14.8229L28.356 12.1295L30.4931 13.3026L29.2034 14.5938ZM19.9385 13.9233L12.4869 21.3745L16.6267 25.514L24.0782 18.0629L19.9385 13.9233ZM23.249 12.9607C23.2588 12.9496 23.269 12.9387 23.2796 12.9281L26.3258 9.8821C26.6087 9.5992 27.0674 9.5992 27.3503 9.8821L28.1197 10.6514C28.4026 10.9343 28.4026 11.393 28.1197 11.6759L25.0735 14.7219C25.0629 14.7325 25.052 14.7427 25.041 14.7525C25.514 15.6383 25.3771 16.7641 24.6302 17.5109L20.4904 13.3714C21.2373 12.6246 22.3632 12.4877 23.249 12.9607Z" fill="#141921"/></g></svg>'},
+                {key: 'air_low', label: 'Повітряна тривога (низький рівень)',
+                 icon: '<svg class="alert-detail-icon" viewBox="0 0 38 38" fill="none"><defs><clipPath id="clip0_air_low"><rect width="24" height="24" fill="white" transform="translate(7 7)"/></clipPath></defs><circle cx="19" cy="19" r="19" fill="#E6CD40"/><g clip-path="url(#clip0_air_low)"><path fill-rule="evenodd" clip-rule="evenodd" d="M23.1813 12.3365L23.4098 8.798L24.6992 7.50708L25.8692 9.64465L23.1813 12.3365ZM10.161 23.9349C8.82995 25.6952 8.22721 27.0553 7.92452 28.0985C7.54354 29.4114 8.58945 30.4574 9.90208 30.0752C10.9451 29.7716 12.3049 29.167 13.8817 27.9826C14.69 27.3603 15.3494 26.7923 16.0747 26.0659L11.935 21.9264C11.2079 22.6546 10.6339 23.3054 10.161 23.9349ZM29.2034 14.5938L25.6678 14.8229L28.356 12.1295L30.4931 13.3026L29.2034 14.5938ZM19.9385 13.9233L12.4869 21.3745L16.6267 25.514L24.0782 18.0629L19.9385 13.9233Z" fill="#141921"/></g></svg>'},
                 {key: 'artillery', label: 'Артобстріл', 
                  icon: '<svg class="alert-detail-icon" viewBox="0 0 38 38" fill="none"><circle cx="19" cy="19" r="19" fill="#FF9900"/><g clip-path="url(#clip0_1253_7001)"><path fill-rule="evenodd" clip-rule="evenodd" d="M25.0462 12.2486L25.474 10.1808L27.4499 7.67603L30.3242 9.94179L28.3486 12.4468L26.4368 13.3448C26.3353 13.3925 26.2463 13.463 26.1769 13.551L22.2811 18.4896L21.0101 17.4876L24.9061 12.549C24.9753 12.461 25.0234 12.358 25.0461 12.2483L25.0462 12.2486ZM24.8029 30.3239C26.6678 30.3239 28.1799 28.8123 28.1799 26.9481C28.1799 25.0838 26.6678 23.5722 24.8029 23.5722C22.938 23.5722 21.4258 25.0838 21.4258 26.9481C21.4258 28.8123 22.938 30.3239 24.8029 30.3239ZM24.8028 28.2502C25.5222 28.2502 26.1054 27.6671 26.1054 26.948C26.1054 26.229 25.5222 25.6459 24.8028 25.6459C24.0835 25.6459 23.5003 26.229 23.5003 26.948C23.5003 27.6671 24.0835 28.2502 24.8028 28.2502ZM18.6621 17.31L17.1939 19.1711L16.0821 18.2947L15.4273 18.3721L9.9556 25.3084H8.35168C7.97866 25.3084 7.67627 25.6107 7.67627 25.9836V28.8772C7.67627 29.25 7.97866 29.5523 8.35168 29.5523H8.63925L8.04223 30.1482C7.98138 30.209 8.02441 30.3129 8.11041 30.3129H10.6289C10.6544 30.3129 10.6789 30.3028 10.697 30.2847L11.431 29.5523L21.0572 29.5523C20.4738 28.8442 20.1233 27.937 20.1233 26.9481C20.1233 26.3651 20.2451 25.8106 20.4646 25.3084H18.5939L22.5104 20.3436L22.433 19.6891L19.3168 17.2326L18.6621 17.31Z" fill="#141921"/></g><defs><clipPath id="clip0_1253_7001"><rect width="24" height="24" fill="white" transform="translate(7 7)"/></clipPath></defs></svg>'},
                 {key: 'urban', label: 'Вуличні бої', 
@@ -1582,6 +1584,8 @@ let logsPanelVisible = true;
 let logsStreamActive = false;
 let logsUpdateInterval = null;
 let logsRequestPending = false;
+// Bumped on every clear so that /logs-info responses issued before it can be dropped
+let logsClearGeneration = 0;
 
 // Tag color mapping for different log types
 const logTagColors = {
@@ -1719,24 +1723,57 @@ function stopLogStream() {
     logsRequestPending = false;
 }
 
+// Shared by every /logs-* request: requireAuth() answers with 302 to /login, fetch
+// follows it and returns 200 with HTML, so response.ok alone would not catch an
+// expired session
+function checkLogsResponse(response, failure) {
+    if (response.redirected) {
+        throw new Error('SESSION_EXPIRED');
+    }
+    if (!response.ok) {
+        throw new Error(failure + ': ' + response.status);
+    }
+    return response;
+}
+
+function logsErrorMessage(err, fallback) {
+    return (err && err.message === 'SESSION_EXPIRED')
+        ? 'Сесія закінчилась, увійдіть знову'
+        : fallback;
+}
+
 function updateLogsInfo() {
     // Skip if previous request is still pending
     if (logsRequestPending) {
         return;
     }
     
-    const limit = logsStreamActive ? 200 : 100;
     logsRequestPending = true;
+    const generation = logsClearGeneration;
     
-    fetch(`/logs-info?limit=${limit}`)
-        .then(response => response.json())
+    // No limit: /logs-info defaults to the whole ring buffer, so the client never
+    // has to carry its own copy of MAX_LOGS and drift away from the firmware
+    fetch('/logs-info')
+        .then(response => checkLogsResponse(response, 'Failed to fetch logs').json())
         .then(data => {
+            // A clear that landed while this request was in flight already emptied the
+            // device buffer, so these entries are stale and would repaint the panel
+            if (generation !== logsClearGeneration) {
+                return;
+            }
+            
             if (!data.logs || !Array.isArray(data.logs)) {
                 return;
             }
             
             const logsContent = document.getElementById('logsContent');
             if (!logsContent) return;
+            
+            if (data.logs.length === 0) {
+                // Without this the panel goes blank, e.g. on the poll right after a clear
+                logsContent.innerHTML = '<div class="logs-empty">Логи порожні</div>';
+                return;
+            }
             
             // Clear and rebuild from scratch (circular buffer may overwrite old entries)
             logsContent.innerHTML = '';
@@ -1783,9 +1820,14 @@ function updateLogsInfo() {
         })
         .catch(err => {
             console.error('Error fetching logs:', err);
+            if (err && err.message === 'SESSION_EXPIRED' && logsStreamActive) {
+                // The poll runs once a second and every run would hit the same redirect
+                stopLogStream();
+            }
             const logsContent = document.getElementById('logsContent');
             if (logsContent) {
-                logsContent.innerHTML = '<div class="logs-error">Помилка при завантаженні логів</div>';
+                const message = logsErrorMessage(err, 'Помилка при завантаженні логів');
+                logsContent.innerHTML = '<div class="logs-error">' + message + '</div>';
             }
         })
         .finally(() => {
@@ -1795,9 +1837,138 @@ function updateLogsInfo() {
 
 function clearLogs() {
     const logsContent = document.getElementById('logsContent');
-    if (logsContent) {
-        logsContent.innerHTML = '<div class="logs-empty">Логи очищені</div>';
+
+    // Marks every /logs-info request already in flight as stale: the poll runs once a
+    // second, and its response would otherwise arrive with the entries just cleared
+    logsClearGeneration++;
+
+    // The ring buffer lives on the device, so wiping only the DOM would be undone
+    // by the next poll of /logs-info while the stream is running
+    fetch('/logs-clear', { method: 'POST' })
+        .then(response => {
+            checkLogsResponse(response, 'Failed to clear logs');
+            if (logsContent) {
+                logsContent.innerHTML = '<div class="logs-empty">Логи очищені</div>';
+            }
+        })
+        .catch(err => {
+            console.error('Error clearing logs:', err);
+            if (logsContent) {
+                const message = logsErrorMessage(err, 'Помилка при очищенні логів');
+                logsContent.innerHTML = '<div class="logs-error">' + message + '</div>';
+            }
+        });
+}
+
+function formatLogTimestampFull(unixTimestamp) {
+    // Full date and time for the exported file: YYYY-MM-DD HH:MM:SS
+    // Device clock is set from NTP, so before sync timestamp is 0 - do not print 1970
+    if (!unixTimestamp) {
+        return '<no time>'.padEnd(19); // same width as YYYY-MM-DD HH:MM:SS, keeps columns aligned
     }
+    const date = new Date(unixTimestamp * 1000);
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    const hours = String(date.getHours()).padStart(2, '0');
+    const minutes = String(date.getMinutes()).padStart(2, '0');
+    const seconds = String(date.getSeconds()).padStart(2, '0');
+    return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
+}
+
+function buildLogsFileName() {
+    const now = new Date();
+    const stamp = [
+        now.getFullYear(),
+        String(now.getMonth() + 1).padStart(2, '0'),
+        String(now.getDate()).padStart(2, '0'),
+        '-',
+        String(now.getHours()).padStart(2, '0'),
+        String(now.getMinutes()).padStart(2, '0'),
+        String(now.getSeconds()).padStart(2, '0')
+    ].join('');
+    return `jaam-logs-${stamp}.log`;
+}
+
+function fetchJsonOrNull(url) {
+    // Device info is a nice-to-have in the header: never let it block the export
+    return fetch(url).then(r => r.json()).catch(() => null);
+}
+
+function fetchDeviceInfo() {
+    // Firmware version and hardware type make an exported log self-contained in a bug report.
+    // Both come from endpoints the page already uses; dropdown_lists (which holds the human
+    // readable board name) is deliberately not requested - it also carries districts, timezones
+    // and melodies, too heavy to pull for a single label
+    return Promise.all([
+        fetchJsonOrNull('/system-info'),
+        fetchJsonOrNull('/ui-schema/controls/values')
+    ]).then(([systemInfo, controlsValues]) => {
+        const info = { version: null, hardware: null };
+
+        if (systemInfo && Array.isArray(systemInfo.system)) {
+            // Item layout for the text model: [type, key, label, iconSvg, value]
+            const versionItem = systemInfo.system.find(item => item[0] === 'text' && item[1] === 'version');
+            if (versionItem) info.version = versionItem[4];
+        }
+        if (controlsValues && Array.isArray(controlsValues.values)) {
+            const hardwareValue = controlsValues.values.find(pair => pair[0] === 'hardware');
+            if (hardwareValue) info.hardware = hardwareValue[1];
+        }
+        return info;
+    });
+}
+
+function buildLogsText(logs, deviceInfo) {
+    // Same layout as the serial output, so exported logs can be compared with the flasher log
+    const info = deviceInfo || {};
+    const header = [
+        `# JAAM device logs`,
+        `# Host: ${location.hostname || 'unknown'}`,
+        `# Firmware: ${info.version || 'unknown'}`,
+        `# Hardware: ${info.hardware !== null && info.hardware !== undefined ? info.hardware : 'unknown'} (HARDWARE setting id)`,
+        `# Exported: ${formatLogTimestampFull(Math.floor(Date.now() / 1000))} (browser time)`,
+        `# Entries: ${logs.length}`,
+        ''
+    ];
+    const lines = logs.map(log => `${formatLogTimestampFull(log.timestamp)}  [${log.tag}]  ${log.message}`);
+    return header.concat(lines).join('\n') + '\n';
+}
+
+function downloadLogs() {
+    const logsContent = document.getElementById('logsContent');
+
+    // Always fetch a fresh copy: the panel may be collapsed or the stream stopped,
+    // in that case the DOM holds nothing to export
+    fetch('/logs-info')
+        .then(response => checkLogsResponse(response, 'Failed to fetch logs').json())
+        .then(data => {
+            if (!data.logs || !Array.isArray(data.logs) || data.logs.length === 0) {
+                if (logsContent) {
+                    logsContent.innerHTML = '<div class="logs-empty">Немає логів для збереження</div>';
+                }
+                return;
+            }
+
+            return fetchDeviceInfo().then(deviceInfo => {
+                const blob = new Blob([buildLogsText(data.logs, deviceInfo)], { type: 'text/plain;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = buildLogsFileName();
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+            });
+        })
+        .catch(err => {
+            console.error('Error downloading logs:', err);
+            if (logsContent) {
+                const message = logsErrorMessage(err, 'Помилка при збереженні логів');
+                logsContent.innerHTML = '<div class="logs-error">' + message + '</div>';
+            }
+        });
 }
 
 function toggleSystemPanel() {
