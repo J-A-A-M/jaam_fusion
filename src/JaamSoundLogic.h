@@ -26,6 +26,12 @@ inline bool isPlayableTrack(int trackNumber) {
     return trackNumber > 0;
 }
 
+// DFPlayer Mini readState(): старший байт - пристрій (0x02 = microSD), молодший - стан (0 стоп, 1 грає, 2 пауза).
+// Порівнювати треба лише молодший байт: на SD повертається 0x0201, а не 1.
+inline bool isDFMiniBusy(int state) {
+    return state >= 0 && (state & 0xFF) == 1;
+}
+
 // Перцептивна (степенева, gamma≈2) шкала гучності: людський слух сприймає гучність
 // логарифмічно, лінійний map() на низьких % дає завелику гучність
 inline int jaamExpMap(int x, int in_min, int in_max, int out_min, int out_max) {

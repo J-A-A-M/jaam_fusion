@@ -503,8 +503,8 @@ platformio device monitor
 
 // Звук
 #define BUZZER_PIN        33    // Buzzer
-#define DF_RX_PIN         17    // DFPlayer RX
-#define DF_TX_PIN         16    // DFPlayer TX
+#define DF_RX_PIN         16    // DFPlayer RX
+#define DF_TX_PIN         17    // DFPlayer TX
 
 ```
 

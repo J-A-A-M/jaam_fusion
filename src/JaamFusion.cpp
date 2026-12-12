@@ -48,6 +48,7 @@ void handleReconnectStrips(bool main, bool bg, bool service);
 void handleUpdateBatteryPin();
 void handleReconfigureDisplay();
 void handleReconfigureSound(bool reinitDFPlayer = true);
+static short soundReconfigTimer = -1; // id відкладеного реініту DFPlayer; -1 - немає
 void handleReconfigureSoundAsync(); // wrapper без аргументів для async.setTimeout (void(*)(void))
 void handleReconfigureSensors();
 void handleReconfigureButtons();
@@ -2325,13 +2326,14 @@ void initSettings() {
                 handleAdaptClimate();
                 break;
             
-            // Джерело/DF-піни — потребує реініціалізації DFPlayer. Відкладаємо через async.setTimeout:
-            // initDFPlayer() блокує до ~5.5с (retryDFBegin), а цей callback виконується на Core0
-            // (HTTP request thread) - синхронний виклик тут підвісив би веб-сервер/WS на весь час ретраїв
+            // Джерело/DF-піни — потребує реініціалізації DFPlayer. Відкладаємо через async.setTimeout,
+            // щоб HTTP-відповідь встигла піти до блокуючого initDFPlayer() (retryDFBegin)
             case SOUND_SOURCE:
             case DF_RX_PIN:
             case DF_TX_PIN:
-                async.setTimeout(handleReconfigureSoundAsync, 100);
+                // debounce: зміна ss + RX + TX підряд дає один реініт замість трьох блокуючих
+                if (soundReconfigTimer >= 0) async.clearInterval(soundReconfigTimer);
+                soundReconfigTimer = async.setTimeout(handleReconfigureSoundAsync, 300);
                 break;
 
             // Лише пін буzzer-а — DFPlayer не чіпаємо, щоб не ре-пробувати вже підключений модуль
@@ -3186,9 +3188,10 @@ void handleReconfigureSound(bool reinitDFPlayer) {
     initSound(reinitDFPlayer);
 }
 
-// DFPlayer (re)init блокує до ~5.5с (retryDFBegin) - викликається з changeCallback на Core0
-// (HTTP request thread), тож відкладаємо через async.setTimeout на Core1, як reconfigureAll/updateFirmware
+// DFPlayer (re)init блокує loop() до кількох секунд (retryDFBegin). Відкладаємо через async.setTimeout,
+// щоб HTTP-відповідь встигла піти до блокування (усе виконується в одному кооперативному циклі)
 void handleReconfigureSoundAsync() {
+    soundReconfigTimer = -1; // слот вже звільнено, id застарів - не чіпати його clearInterval
     handleReconfigureSound(true);
 }
 

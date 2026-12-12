@@ -16,7 +16,7 @@
 - `saveInt()` не викликає callback і не пише в NVS, якщо значення не змінилось (стосується всіх int-налаштувань).
 - Веб-UI: список «Трек N» (1…`dfTotalFiles`), опції джерела звуку блокуються без відповідних пінів (з автоскиданням на `-1`), поле `df_max_volume` з попередженням про струм, рядок «DF Player» у system-info, поля «Мелодія» (включно з `melody_on_alert_low`) видимі лише для `sound_source==0`.
 - Пресетні режими (JAAM 3.0/3.2/3.2R): UI отримує ефективні піни режиму (buzzer 33, DF 16/17) замість збережених `-1`, тож джерело звуку не блокується; після зміни `hardware` значення оновлюються без перезавантаження.
-- Документація `wiki/hardware/sound/df-player-mini.md`; `src/web_assets.h` перегенеровано.
+- Документація — у парному PR `jaam_server#96` (`wiki/fusion/hardware/sound/df-player-mini.md`, гілка `docs/fusion-df-player-mini`); `src/web_assets.h` перегенеровано.
 
 ## Capabilities
 
@@ -27,7 +27,7 @@
 
 ## Impact
 
-- Код: `src/JaamSound.{h,cpp}`, `src/JaamFusion.cpp`, `src/JaamConfig.{h,cpp}`, `src/JaamSettings.cpp`, `src/JaamHardware.h`, `src/JaamWeb.cpp`, `src/JaamUtils.h`, `web/controls.json`, `web/scripts.js`, `platformio.ini`, `wiki/`.
+- Код: `src/JaamSound.{h,cpp}`, `src/JaamFusion.cpp`, `src/JaamConfig.{h,cpp}`, `src/JaamSettings.cpp`, `src/JaamHardware.h`, `src/JaamWeb.cpp`, `src/JaamUtils.h`, `web/controls.json`, `web/scripts.js`, `platformio.ini`.
 - Протокол сервера, OTA, таблиця розділів: не зачеплені. Локальний API (`JaamApi`, контракт із `jaam_ha`): не змінюється.
 - Розмір прошивки esp32dev (~80% OTA-слота): нова бібліотека збільшує образ, потрібен замір до/після.
 - Поза межами: підтримка одночасно двох модулів, імена треків, перенесення старих значень треків (міграція NVS).

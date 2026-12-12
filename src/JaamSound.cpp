@@ -113,15 +113,16 @@ void JaamSound::setDFMaxVolume(int maxVolume) {
 }
 
 bool JaamSound::retryDFBegin(std::function<bool()> begin, const char* name) {
-    const int8_t attempts = 5;
+    // ponytail: блокує loop() на час спроб (~3 с для PRO, довше для Mini через reset); без неблокуючого автомата
+    const int8_t attempts = 3;
     for (int8_t count = 1; !begin(); count++) {
         LOG.printf("[SOUND] Attempt #%d of %d\n", count, attempts);
         LOG.printf("[SOUND] %s not found...\n", name);
-        delay(1000);
         if (count >= attempts) {
             LOG.printf("[SOUND] %s init failed: max attempts reached\n", name);
             return false;
         }
+        delay(1000);
     }
     return true;
 }
@@ -229,8 +230,11 @@ void JaamSound::playDFPlayer(int trackNumber) {
         // playFileNum адресує по порядку копіювання на диск - та сама семантика, що й dfplayerMini.play(n),
         // щоб одне і те саме TRACK_ON_* число грало однаковий трек незалежно від backend
         dfplayerPro.playFileNum(trackNumber);
-        LOG.printf("[SOUND] Track played: #%d (%s)\n", trackNumber, dfplayerPro.getFileName());
+        LOG.printf("[SOUND] Track played: #%d\n", trackNumber);
     } else if (dfBackend == DFBackend::MINI) {
+        // старі кадри (PlayFinished від попередніх треків, цокання хвилини мовчання) не мають
+        // завершити новий трек одразу і зіпсувати відповідь readState()
+        while (dfplayerMini.available()) dfplayerMini.readType();
         dfplayerMini.play(trackNumber);
         dfMiniPlaying = true;
         dfMiniPlayStartedAt = millis();
@@ -312,7 +316,7 @@ bool JaamSound::isDFPlayerPlaying() {
             if (now - dfMiniLastStateCheckAt >= DF_MINI_STATE_CHECK_INTERVAL_MS) {
                 dfMiniLastStateCheckAt = now;
                 int state = dfplayerMini.readState();
-                if (state != -1 && state != 1) {
+                if (state != -1 && !isDFMiniBusy(state)) {
                     LOG.printf("[SOUND] DFPlayer Mini readState() fallback: state %d (not busy), clearing stuck playing flag\n", state);
                     dfMiniPlaying = false;
                 }

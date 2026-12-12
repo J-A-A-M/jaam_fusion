@@ -51,6 +51,14 @@ void test_exp_map_clamps_and_degenerate() {
     TEST_ASSERT_EQUAL(5, jaamExpMap(10, 7, 7, 5, 30));    // in_max==in_min -> out_min
 }
 
+void test_mini_busy_uses_low_byte() {
+    TEST_ASSERT_TRUE(isDFMiniBusy(1));
+    TEST_ASSERT_TRUE(isDFMiniBusy(0x0201));  // microSD, грає - значення з реального Mini (513)
+    TEST_ASSERT_FALSE(isDFMiniBusy(0x0200)); // зупинено
+    TEST_ASSERT_FALSE(isDFMiniBusy(0x0202)); // пауза
+    TEST_ASSERT_FALSE(isDFMiniBusy(-1));     // немає відповіді
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_backend_ids_match_sound_source_table);
@@ -60,5 +68,6 @@ int main() {
     RUN_TEST(test_exp_map_endpoints);
     RUN_TEST(test_exp_map_is_quadratic);
     RUN_TEST(test_exp_map_clamps_and_degenerate);
+    RUN_TEST(test_mini_busy_uses_low_byte);
     return UNITY_END();
 }

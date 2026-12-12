@@ -1781,10 +1781,20 @@ void JaamWeb::buildUiSchemaDropdownLists(JsonDocument& doc) {
         // Тому в опціі, яка не вибрана - по замовчюванню буде гратися перший трек (1). 
         // Якщо на носії немає файлів - список буде порожнім.
         JsonArray arr = dropdownLists["tracks"].to<JsonArray>();
-        for (int i = 1; i <= sound.dfTotalFiles; i++) {
+        // Збережений номер поза діапазоном (картку замінили, реініт ще не завершився) показуємо з позначкою,
+        // щоб UI не підміняв його мовчки на «Трек 1»
+        static const Type trackTypes[] = {
+            TRACK_ON_ALERT, TRACK_ON_ALERT_END, TRACK_ON_EXPLOSION, TRACK_ON_CRITICAL_MIG,
+            TRACK_ON_CRITICAL_STRATEGIC, TRACK_ON_CRITICAL_MIG_MISSILES, TRACK_ON_CRITICAL_STRATEGIC_MISSILES,
+            TRACK_ON_CRITICAL_BALLISTIC_MISSILES, TRACK_ON_DRONES, TRACK_ON_MISSILES, TRACK_ON_KABS,
+            TRACK_ON_BALLISTIC, TRACK_ON_RECON_DRONES, TRACK_ON_ALERT_LOW,
+            TRACK_CLOCK_BEEP, TRACK_CLOCK_TICK, TRACK_UA_ANTHEM};
+        int listMax = sound.dfTotalFiles;
+        for (auto t : trackTypes) listMax = max(listMax, settings->getInt(t));
+        for (int i = 1; i <= listMax; i++) {
             JsonArray opt = arr.add<JsonArray>();
             opt.add(i);
-            opt.add("Трек " + String(i));
+            opt.add(i <= sound.dfTotalFiles ? "Трек " + String(i) : "Трек " + String(i) + " (немає на носії)");
             opt.add(0);
             opt.add(0);
         }
