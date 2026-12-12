@@ -45,3 +45,6 @@ jobs:
 
     - name: Run host tests
       run: python -m pytest tests/test_ws_backoff.py tools/factory -q
+
+    - name: Run native unit tests (host_tests)
+      run: pip install platformio && pio test -d host_tests -e native
