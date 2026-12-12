@@ -35,8 +35,9 @@ class JaamSound {
         bool dfMiniPlaying;
         unsigned long dfMiniPlayStartedAt; // millis() коли стартував play() на MINI - для fallback-таймауту
         unsigned long dfMiniLastStateCheckAt; // millis() останньої readState() перевірки - троттлінг блокуючого запиту
-        bool dfProPlayingCached; // останній відомий результат dfplayerPro.isPlaying() - троттлінг блокуючого UART-запиту
-        unsigned long dfProLastStateCheckAt; // millis() останньої isPlaying() перевірки на PRO
+        bool dfProPlayingCached; // останній відомий стан PRO: грає, якщо поточний час треку змінився між двома опитуваннями
+        unsigned long dfProLastStateCheckAt; // millis() останнього опитування getCurTime() на PRO
+        uint16_t dfProLastCurTime; // попереднє значення getCurTime(); 0xFFFF - бази ще немає (щойно стартував трек)
         bool dfInitAttempted; // true, якщо initDFPlayer() вже викликався (щоб відрізнити "ще не пробували" від "не знайдено")
     #endif
         int buzzerPin;
@@ -61,6 +62,7 @@ class JaamSound {
             dfMiniLastStateCheckAt(0),
             dfProPlayingCached(false),
             dfProLastStateCheckAt(0),
+            dfProLastCurTime(0xFFFF),
             dfInitAttempted(false),
         #endif
             dfTotalFiles(0),

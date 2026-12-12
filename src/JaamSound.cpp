@@ -133,6 +133,7 @@ void JaamSound::resetDFPlayerState() {
     dfMiniPlaying = false;
     dfProPlayingCached = false;
     dfProLastStateCheckAt = 0;
+    dfProLastCurTime = 0xFFFF;
     dfTotalFiles = 0;
 }
 
@@ -230,6 +231,10 @@ void JaamSound::playDFPlayer(int trackNumber) {
         // playFileNum адресує по порядку копіювання на диск - та сама семантика, що й dfplayerMini.play(n),
         // щоб одне і те саме TRACK_ON_* число грало однаковий трек незалежно від backend
         dfplayerPro.playFileNum(trackNumber);
+        // нова база для опитування: першу перевірку робимо через інтервал, до того вважаємо, що грає
+        dfProPlayingCached = true;
+        dfProLastStateCheckAt = millis();
+        dfProLastCurTime = 0xFFFF;
         LOG.printf("[SOUND] Track played: #%d\n", trackNumber);
     } else if (dfBackend == DFBackend::MINI) {
         // старі кадри (PlayFinished від попередніх треків, цокання хвилини мовчання) не мають
@@ -294,11 +299,16 @@ bool JaamSound::isDFPlayerPlaying() {
         return false;
     }
     if (dfBackend == DFBackend::PRO) {
-        // isPlaying() блокуючий запит-відповідь по UART, тож троттлимо виклики так само, як MINI readState()
+        // НЕ dfplayerPro.isPlaying(): воно робить delay(2000) усередині й блокує loop() (WS, веб, анімації).
+        // Те саме робимо без затримки: «грає», якщо час треку змінився з попереднього опитування (раз на 2 с)
         unsigned long now = millis();
         if (now - dfProLastStateCheckAt >= DF_MINI_STATE_CHECK_INTERVAL_MS) {
             dfProLastStateCheckAt = now;
-            dfProPlayingCached = dfplayerPro.isPlaying();
+            uint16_t curTime = dfplayerPro.getCurTime();
+            if (dfProLastCurTime != 0xFFFF) {
+                dfProPlayingCached = (curTime != dfProLastCurTime);
+            }
+            dfProLastCurTime = curTime;
         }
         return dfProPlayingCached;
     }
