@@ -9,13 +9,6 @@ data/.DS_Store
 .DS_Store
 .claude/*
 !.claude/settings.json
-docs/*
-
-# MkDocs
-site/
-
-# graphify
-graphify-out/
 
 # Python
 __pycache__/
