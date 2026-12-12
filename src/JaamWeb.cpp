@@ -2,6 +2,7 @@
 #include <ArduinoJson.h>
 #include "JaamWeb.h"
 #include "JaamLed.h"
+#include "JaamSound.h"
 #include "JaamLogs.h"
 #include "JaamUtils.h"
 #include "web_assets.h"
@@ -27,6 +28,7 @@ extern JaamHardware                     hardware;
 static const size_t MAX_BACKUP_SIZE = 32768;
 
 // Функції для тестового відтворення та оновлення прошивки
+extern JaamSound                        sound;
 extern void requestPlayTestMelody(int melodyId);
 extern void requestPlayTestTrack(int trackId);
 extern void requestFirmwareUpdate(const char* firmwareId);
@@ -261,6 +263,7 @@ static const ParamMapping ALL_PARAM_MAPPINGS[] = {
     {"sound_source", SOUND_SOURCE, TYPE_INT},
     {"melody_volume_day", MELODY_VOLUME_DAY, TYPE_INT},
     {"melody_volume_night", MELODY_VOLUME_NIGHT, TYPE_INT},
+    {"df_max_volume", DF_MAX_VOLUME, TYPE_INT},
     {"sound_on_alert", SOUND_ON_ALERT, TYPE_BOOL},
     {"sound_on_alert_end", SOUND_ON_ALERT_END, TYPE_BOOL},
     {"sound_on_explosion", SOUND_ON_EXPLOSION, TYPE_BOOL},
@@ -282,6 +285,18 @@ static const ParamMapping ALL_PARAM_MAPPINGS[] = {
     {"melody_on_missiles", MELODY_ON_MISSILES, TYPE_INT},
     {"melody_on_kabs", MELODY_ON_KABS, TYPE_INT},
     {"melody_on_ballistic", MELODY_ON_BALLISTIC, TYPE_INT},
+    {"track_on_alert", TRACK_ON_ALERT, TYPE_INT},
+    {"track_on_alert_end", TRACK_ON_ALERT_END, TYPE_INT},
+    {"track_on_alert_low", TRACK_ON_ALERT_LOW, TYPE_INT},
+    {"track_on_explosion", TRACK_ON_EXPLOSION, TYPE_INT},
+    {"track_on_drones", TRACK_ON_DRONES, TYPE_INT},
+    {"track_on_recon_drones", TRACK_ON_RECON_DRONES, TYPE_INT},
+    {"track_on_missiles", TRACK_ON_MISSILES, TYPE_INT},
+    {"track_on_kabs", TRACK_ON_KABS, TYPE_INT},
+    {"track_on_ballistic", TRACK_ON_BALLISTIC, TYPE_INT},
+    {"track_clock_beep", TRACK_CLOCK_BEEP, TYPE_INT},
+    {"track_clock_tick", TRACK_CLOCK_TICK, TYPE_INT},
+    {"track_ua_anthem", TRACK_UA_ANTHEM, TYPE_INT},
     
     // Low-level air alert (bit 11)
     {"alert_low_animation", ANIMATION_ALERT_LOW_TYPE, TYPE_INT},
@@ -680,6 +695,14 @@ void JaamWeb::handleParameter() {
                 settingType == MELODY_ON_MISSILES || settingType == MELODY_ON_KABS ||
                 settingType == MELODY_ON_BALLISTIC || settingType == MELODY_ON_RECON_DRONES)) {
                 requestPlayTestMelody(intValue);
+            }
+            if (success && (settingType == TRACK_ON_ALERT || settingType == TRACK_ON_ALERT_END ||
+                settingType == TRACK_ON_EXPLOSION || settingType == TRACK_ON_DRONES ||
+                settingType == TRACK_ON_MISSILES || settingType == TRACK_ON_KABS ||
+                settingType == TRACK_ON_BALLISTIC || settingType == TRACK_ON_RECON_DRONES ||
+                settingType == TRACK_ON_ALERT_LOW || settingType == TRACK_CLOCK_BEEP ||
+                settingType == TRACK_CLOCK_TICK || settingType == TRACK_UA_ANTHEM)) {
+                requestPlayTestTrack(intValue);
             }
             break;
         }
@@ -1743,12 +1766,38 @@ void JaamWeb::buildUiSchemaDropdownLists(JsonDocument& doc) {
         appendOptionsList(arr, AUTO_BRIGHTNESS_MODES, AUTO_BRIGHTNESS_OPTIONS_COUNT);
     }
     {
+        // PRO/Mini вибирані лише коли задані обидва піни (RX і TX) — це керується живо на клієнті
+        // через updateSoundSourceOptions() (scripts.js), тож тут статичний список без розрахунку
         JsonArray arr = dropdownLists["sound_sources"].to<JsonArray>();
         appendOptionsList(arr, SOUND_SOURCES, SOUND_SOURCES_COUNT);
     }
     {
         JsonArray arr = dropdownLists["melodies"].to<JsonArray>();
         appendOptionsList(arr, MELODY_NAMES, MELODIES_COUNT);
+    }
+    {
+        // Треки не мають назв - лише порядковий номер файла на носії DFPlayer (1..dfTotalFiles).
+        // Дефолтне значення - 1, а не 0, бо DFPlayer не підтримує 0 як номер треку. 
+        // Тому в опціі, яка не вибрана - по замовчюванню буде гратися перший трек (1). 
+        // Якщо на носії немає файлів - список буде порожнім.
+        JsonArray arr = dropdownLists["tracks"].to<JsonArray>();
+        // Збережений номер поза діапазоном (картку замінили, реініт ще не завершився) показуємо з позначкою,
+        // щоб UI не підміняв його мовчки на «Трек 1»
+        static const Type trackTypes[] = {
+            TRACK_ON_ALERT, TRACK_ON_ALERT_END, TRACK_ON_EXPLOSION, TRACK_ON_CRITICAL_MIG,
+            TRACK_ON_CRITICAL_STRATEGIC, TRACK_ON_CRITICAL_MIG_MISSILES, TRACK_ON_CRITICAL_STRATEGIC_MISSILES,
+            TRACK_ON_CRITICAL_BALLISTIC_MISSILES, TRACK_ON_DRONES, TRACK_ON_MISSILES, TRACK_ON_KABS,
+            TRACK_ON_BALLISTIC, TRACK_ON_RECON_DRONES, TRACK_ON_ALERT_LOW,
+            TRACK_CLOCK_BEEP, TRACK_CLOCK_TICK, TRACK_UA_ANTHEM};
+        int listMax = sound.dfTotalFiles;
+        for (auto t : trackTypes) listMax = max(listMax, settings->getInt(t));
+        for (int i = 1; i <= listMax; i++) {
+            JsonArray opt = arr.add<JsonArray>();
+            opt.add(i);
+            opt.add(i <= sound.dfTotalFiles ? "Трек " + String(i) : "Трек " + String(i) + " (немає на носії)");
+            opt.add(0);
+            opt.add(0);
+        }
     }
     {
         JsonArray arr = dropdownLists["button_modes_single_click"].to<JsonArray>();
@@ -1923,7 +1972,13 @@ void JaamWeb::buildUiSchemaControlsValues(JsonDocument& doc) {
         
         switch (mapping.valueType) {
             case TYPE_INT:
-                v.add(settings->getInt(mapping.settingType));
+                // Піни buzzer/DF у пресетних режимах (JAAM 3.0/3.2/3.2R) зашиті в прошивці, а збережене
+                // значення лишається -1 (поля приховані). UI має бачити ефективні піни режиму, інакше
+                // вибір джерела звуку блокується як «піни не задані».
+                if (mapping.settingType == BUZZER_PIN) v.add(JaamHardware::getBuzzerPin());
+                else if (mapping.settingType == DF_RX_PIN) v.add(JaamHardware::getDfRxPin());
+                else if (mapping.settingType == DF_TX_PIN) v.add(JaamHardware::getDfTxPin());
+                else v.add(settings->getInt(mapping.settingType));
                 break;
             case TYPE_BOOL:
                 v.add(settings->getBool(mapping.settingType));
