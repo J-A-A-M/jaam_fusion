@@ -1791,6 +1791,7 @@ void JaamWeb::buildUiSchemaDropdownLists(JsonDocument& doc) {
             TRACK_CLOCK_BEEP, TRACK_CLOCK_TICK, TRACK_UA_ANTHEM};
         int listMax = sound.dfTotalFiles;
         for (auto t : trackTypes) listMax = max(listMax, settings->getInt(t));
+        listMax = min(listMax, DF_MAX_TRUSTED_FILES_COUNT); // значення з NVS поза межею не мають роздувати список
         for (int i = 1; i <= listMax; i++) {
             JsonArray opt = arr.add<JsonArray>();
             opt.add(i);

@@ -59,6 +59,15 @@ void test_mini_busy_uses_low_byte() {
     TEST_ASSERT_FALSE(isDFMiniBusy(-1));     // немає відповіді
 }
 
+void test_track_setting_range() {
+    TEST_ASSERT_TRUE(isValidTrackSetting(0));
+    TEST_ASSERT_TRUE(isValidTrackSetting(1));
+    TEST_ASSERT_TRUE(isValidTrackSetting(DF_MAX_TRUSTED_FILES_COUNT));
+    TEST_ASSERT_FALSE(isValidTrackSetting(DF_MAX_TRUSTED_FILES_COUNT + 1));
+    TEST_ASSERT_FALSE(isValidTrackSetting(100000000));
+    TEST_ASSERT_FALSE(isValidTrackSetting(-1));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_backend_ids_match_sound_source_table);
@@ -69,5 +78,6 @@ int main() {
     RUN_TEST(test_exp_map_is_quadratic);
     RUN_TEST(test_exp_map_clamps_and_degenerate);
     RUN_TEST(test_mini_busy_uses_low_byte);
+    RUN_TEST(test_track_setting_range);
     return UNITY_END();
 }

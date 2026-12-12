@@ -617,6 +617,21 @@ enum Type {
     TRACK_ON_ALERT_LOW,
 };
 
+// Налаштування номера треку DFPlayer (у enum вони перемішані з SOUND_*/MELODY_*, тож діапазоном не обійтись)
+inline bool isTrackSetting(Type t) {
+    switch (t) {
+        case TRACK_ON_ALERT: case TRACK_ON_ALERT_END: case TRACK_ON_EXPLOSION:
+        case TRACK_ON_CRITICAL_MIG: case TRACK_ON_CRITICAL_STRATEGIC:
+        case TRACK_ON_CRITICAL_MIG_MISSILES: case TRACK_ON_CRITICAL_STRATEGIC_MISSILES:
+        case TRACK_ON_CRITICAL_BALLISTIC_MISSILES: case TRACK_ON_DRONES: case TRACK_ON_MISSILES:
+        case TRACK_ON_KABS: case TRACK_ON_BALLISTIC: case TRACK_ON_RECON_DRONES:
+        case TRACK_ON_ALERT_LOW: case TRACK_CLOCK_BEEP: case TRACK_CLOCK_TICK: case TRACK_UA_ANTHEM:
+            return true;
+        default:
+            return false;
+    }
+}
+
 // --- Адміністративні одиниці України (області + обласні центри + м. Київ + АР Крим) ---
 static const uint8_t ADMIN_UNITS_COUNT = 28;
 extern const uint16_t ADMIN_UNITS[ADMIN_UNITS_COUNT];

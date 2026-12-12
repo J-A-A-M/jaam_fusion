@@ -1,5 +1,5 @@
 #include "JaamConfig.h"
-#include "JaamSound.h"
+#include "JaamSoundLogic.h"
 
 // --- Sound Settings ---
 // id для DF Player PRO/Mini навмисно рівні DFBackend::PRO/MINI (JaamSound.h) — та ж числова

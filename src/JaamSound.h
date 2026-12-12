@@ -10,6 +10,13 @@
 #include <DFRobot_DF1201S.h>
 #include <DFRobotDFPlayerMini.h>
 #include <HardwareSerial.h>
+
+// На ESP32-C3 лише UART0/UART1 (SOC_UART_NUM=2): UART2 не існує, begin() мовчки не стартує
+#if CONFIG_IDF_TARGET_ESP32C3
+    #define DF_UART_NUM 1
+#else
+    #define DF_UART_NUM 2
+#endif
 #endif
 #include "JaamConfig.h"
 #include "JaamSoundLogic.h"
@@ -20,7 +27,7 @@ class JaamSound {
             return jaamExpMap(x, in_min, in_max, out_min, out_max);
         }
     #if DFPLAYER_ENABLED
-        // Повторює begin() до 5 разів з паузою 1с; спільна для DFPlayer PRO/Mini, які мають різні begin()
+        // Повторює begin() до 3 разів з паузою 1с; спільна для DFPlayer PRO/Mini, які мають різні begin()
         bool retryDFBegin(std::function<bool()> begin, const char* name);
     #endif
     #if BUZZER_ENABLED
@@ -54,7 +61,7 @@ class JaamSound {
 
         JaamSound() :
         #if DFPLAYER_ENABLED
-            dfSerial(2),
+            dfSerial(DF_UART_NUM),
             dfPlayerMaxVolume(15),
             dfBackend(DFBackend::NONE),
             dfMiniPlaying(false),

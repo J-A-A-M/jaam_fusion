@@ -304,7 +304,9 @@ function refreshModePins() {
                 const el = document.getElementById(name);
                 if (el) el.value = value;
             }
-            updateAllVisibilities();
+            // піни змінила сама зміна режиму (дію ініціював юзер): якщо джерело стало недоступним,
+            // 'df_rx_pin' змусить updateSoundSourceOptions() відправити sound_source=-1 і не лишити NVS з ss=1/2
+            updateAllVisibilities('df_rx_pin');
         })
         .catch(e => console.error('Error refreshing mode pins:', e));
 }
@@ -1416,10 +1418,14 @@ function setupVisibilityListeners() {
         });
     });
 
-    // Also listen to input events for text fields
+    // Текстові поля: видимість оновлюємо на кожен символ, а скидання джерела (відправка на пристрій) -
+    // лише на change (blur/Enter), щоб проміжне значення на кшталт «-» у піні не вимикало звук
     const textInputs = document.querySelectorAll('input[type="text"]');
     textInputs.forEach(el => {
         el.addEventListener('input', () => {
+            updateAllVisibilities();
+        });
+        el.addEventListener('change', () => {
             updateAllVisibilities(el.id);
         });
     });

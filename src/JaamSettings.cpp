@@ -452,6 +452,12 @@ bool JaamSettings::validateIntSetting(Type type, int value) {
         }
     }
 
+    // Перевірка номерів треків DFPlayer: [0..DF_MAX_TRUSTED_FILES_COUNT]
+    if (isTrackSetting(type) && !isValidTrackSetting(value)) {
+        LOG.printf("[SETTINGS] Track %d is out of range [0..%d]\n", value, DF_MAX_TRUSTED_FILES_COUNT);
+        return false;
+    }
+
     // Для JAAM2: піни сирени не можуть бути BH1750_POWER_PIN (керуючий пін живлення для сенсора освітлення)
     if (getInt(HARDWARE) == HARDWARE::JAAM_2_1) { // JAAM2
         if ((type == ALERT_PIN || type == CLEAR_PIN || type == ALERT_PIN_2 || type == CLEAR_PIN_2) && value == BH1750_POWER_PIN) {
@@ -491,7 +497,14 @@ bool JaamSettings::saveInt(Type type, int value, bool saveToPrefs) {
         
         SettingItemInt setting = intSettings[type];
         if (setting.value == value) {
-            return true; // без змін - не тригерити callback (DFPlayer reinit тощо) на холостий ресейв
+            // без змін - не тригерити callback (DFPlayer reinit тощо) на холостий ресейв; але явний вибір значення,
+            // що дорівнює дефолту, фіксуємо в NVS, щоб він пережив зміну дефолту в наступній прошивці
+            if (saveToPrefs) {
+                preferences.begin(PREFS_NAME, false);
+                if (!preferences.isKey(setting.key)) preferences.putInt(setting.key, value);
+                preferences.end();
+            }
+            return true;
         }
         if (saveToPrefs) {
             preferences.begin(PREFS_NAME, false);

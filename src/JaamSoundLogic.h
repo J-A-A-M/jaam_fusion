@@ -21,6 +21,15 @@ inline bool isValidDFMaxVolume(int value) {
     return value >= 0 && value <= DF_MAX_VOLUME_LIMIT;
 }
 
+// Кількість файлів, якій довіряє прошивка (довші картки обрізаємо) і верхня межа збереженого номера треку
+constexpr int DF_MAX_TRUSTED_FILES_COUNT = 50;
+
+// Збережений номер треку: 0 лишаємо дозволеним (старі значення/бекапи), але вище за довіру - ні:
+// список треків у UI будується до max(збережені), тож безмежне значення вичерпує heap
+inline bool isValidTrackSetting(int value) {
+    return value >= 0 && value <= DF_MAX_TRUSTED_FILES_COUNT;
+}
+
 // DFPlayer не підтримує номер треку 0 (і менше)
 inline bool isPlayableTrack(int trackNumber) {
     return trackNumber > 0;
