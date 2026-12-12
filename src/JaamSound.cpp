@@ -7,8 +7,6 @@
 static constexpr unsigned long DF_MINI_PLAY_TIMEOUT_MS = 3UL * 60UL * 1000UL;
 // MINI: readState() - блокуючий запит-відповідь по UART, тому не питаємо частіше цього інтервалу
 static constexpr unsigned long DF_MINI_STATE_CHECK_INTERVAL_MS = 2000;
-// Верхня межа кількості файлів, якій довіряємо з getTotalFile()/readFileCounts() - захист від
-// сміттєвого значення при глюку UART/пошкодженій таблиці SD-карти (звідти й будується tracks-dropdown у web UI)
 #endif
 
 #if BUZZER_ENABLED || DFPLAYER_ENABLED

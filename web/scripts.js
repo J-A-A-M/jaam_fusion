@@ -1423,7 +1423,7 @@ function setupVisibilityListeners() {
     const textInputs = document.querySelectorAll('input[type="text"]');
     textInputs.forEach(el => {
         el.addEventListener('input', () => {
-            updateAllVisibilities();
+            updateAllVisibilities(null, true);
         });
         el.addEventListener('change', () => {
             updateAllVisibilities(el.id);
@@ -1432,15 +1432,16 @@ function setupVisibilityListeners() {
 }
 
 // changedFieldId - id поля, яке реально змінив юзер; null при первинному рендері сторінки
-function updateAllVisibilities(changedFieldId = null) {
-    updateSoundSourceOptions(changedFieldId);
+// skipSourceReset - під час набору тексту (input) лише оновлюємо доступність опцій, не чіпаючи вибране джерело
+function updateAllVisibilities(changedFieldId = null, skipSourceReset = false) {
+    updateSoundSourceOptions(changedFieldId, skipSourceReset);
     const elements = document.querySelectorAll('[data-visibility]');
     elements.forEach(el => updateElementVisibility(el));
 }
 
 // Buzzer (значення '0') та DF Player PRO/Mini (значення '1'/'2' - мають збігатись з
 // DFBackend::PRO/MINI в JaamSound.h) вибирані лише коли задані відповідні піни
-function updateSoundSourceOptions(changedFieldId = null) {
+function updateSoundSourceOptions(changedFieldId = null, skipSourceReset = false) {
     const sel = document.getElementById('sound_source');
     if (!sel) return;
     const buzzerPinSet = evaluateCondition('buzzer_pin!=-1');
@@ -1456,7 +1457,7 @@ function updateSoundSourceOptions(changedFieldId = null) {
         }
         if (opt.disabled && opt.selected) selectedNowDisabled = true;
     }
-    if (selectedNowDisabled) {
+    if (selectedNowDisabled && !skipSourceReset) {
         // Візуально завжди підправляємо <select>, інакше на первинному рендері (збережено джерело,
         // а пінів вже нема) юзер бачить "вибрано ..." на disabled-опції - плутанина
         sel.value = '-1';
