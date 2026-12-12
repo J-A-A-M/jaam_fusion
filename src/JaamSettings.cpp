@@ -446,7 +446,7 @@ bool JaamSettings::validateIntSetting(Type type, int value) {
     
     // Перевірка DF_MAX_VOLUME: апаратна межа модуля DFPlayer — [0..30]
     if (type == DF_MAX_VOLUME) {
-        if (value < 0 || value > 30) {
+        if (!isValidDFMaxVolume(value)) {
             LOG.printf("[SETTINGS] DF_MAX_VOLUME %d exceeds hardware range [0..30]\n", value);
             return false;
         }

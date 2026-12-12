@@ -335,7 +335,7 @@ void playMelody(const char* melodyRtttl) {
 
 void playTrack(int trackNumber) {
 #if DFPLAYER_ENABLED
-  if (trackNumber > 0 && DFBackend::isDFPlayerSource(sound.soundSource)) {
+  if (isPlayableTrack(trackNumber) && DFBackend::isDFPlayerSource(sound.soundSource)) {
     sound.playDFPlayer(trackNumber);
   } else {
     LOG.printf("DFPlayer not enabled or sound source not valid (need 1 or 2): %d\n", sound.soundSource);

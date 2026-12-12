@@ -188,7 +188,14 @@ void JaamSound::initDFPlayer(int backend) {
         }
         LOG.printf("[SOUND] DFPlayer Mini ready!\n");
         dfBackend = DFBackend::MINI;
+        // Режим ACK бібліотеки (sendStack: while(_isSending) waitAvailable()) зависає назавжди, якщо від модуля
+        // лишилось непрочитане повідомлення (_isAvailable==true, а _isSending ще не скинутий) - так зависала ініціалізація.
+        // begin() з ACK потрібен лише для виявлення модуля; далі працюємо без ACK.
+        dfplayerMini.begin(dfSerial, /*isACK=*/false, /*doReset=*/false); // без reset: лише вимикає ACK (disableACK() приватний)
 
+        // Після reset клони/оригінал можуть лишатись на пристрої USB (readState=0x01xx) - play() тоді не грає.
+        // Явно обираємо microSD, як у прикладах DFRobot
+        dfplayerMini.outputDevice(DFPLAYER_DEVICE_SD);
         dfplayerMini.volume(initVol);
         delay(200);
     } else {
@@ -258,7 +265,13 @@ int JaamSound::getDFPlayerFilesCount() {
     if (dfBackend == DFBackend::PRO) {
         filesCount = dfplayerPro.getTotalFile();
     } else if (dfBackend == DFBackend::MINI) {
-        filesCount = dfplayerMini.readFileCounts();
+        // Одразу після reset модуль ще індексує карту й відповідає -1 (таймаут); читаємо з повторами
+        for (int attempt = 1; attempt <= 5; attempt++) {
+            filesCount = dfplayerMini.readFileCounts();
+            if (filesCount > 0) break;
+            LOG.printf("[SOUND] DFPlayer Mini files count %d, attempt %d of 5\n", filesCount, attempt);
+            delay(500);
+        }
     }
     LOG.printf("[SOUND] DFPlayer files count: %d\n", filesCount);
     return filesCount;

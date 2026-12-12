@@ -2078,7 +2078,7 @@
             "Мелодія при тривозі у домашньому регіоні (низький рівень, буззер)",
             "melodies",
             "sound",
-            "sound_source!=-1,sound_on_alert_low==1"
+            "sound_source==0,sound_on_alert_low==1"
         ],
         [
             "dropdown",

@@ -12,31 +12,12 @@
 #include <HardwareSerial.h>
 #endif
 #include "JaamConfig.h"
-
-// DF Player backend, selected at runtime by SOUND_SOURCE (only one physical module is ever wired up)
-// SOUND_SOURCES table in JaamConfig.cpp uses these same constants as its item ids, so the two
-// enumerations can never drift apart.
-namespace DFBackend {
-    constexpr int NONE = 0;
-    constexpr int PRO = 1;
-    constexpr int MINI = 2;
-
-    inline bool isDFPlayerSource(int source) {
-        return source == PRO || source == MINI;
-    }
-}
+#include "JaamSoundLogic.h"
 
 class JaamSound {
     private:
-        // Перцептивна (степенева, gamma≈2) шкала гучності: людський слух сприймає гучність
-        // логарифмічно, лінійний map() на низьких % дає завелику гучність
         int expMap(int x, int in_min, int in_max, int out_min, int out_max) {
-            if (in_max == in_min) return out_min;
-            float normalized = (float)(x - in_min) / (float)(in_max - in_min);
-            if (normalized < 0.0f) normalized = 0.0f;
-            if (normalized > 1.0f) normalized = 1.0f;
-            float scaled = normalized * normalized; // gamma≈2
-            return (int)(scaled * (out_max - out_min) + out_min);
+            return jaamExpMap(x, in_min, in_max, out_min, out_max);
         }
     #if DFPLAYER_ENABLED
         // Повторює begin() до 5 разів з паузою 1с; спільна для DFPlayer PRO/Mini, які мають різні begin()

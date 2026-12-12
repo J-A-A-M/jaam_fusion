@@ -699,7 +699,9 @@ void JaamWeb::handleParameter() {
             if (success && (settingType == TRACK_ON_ALERT || settingType == TRACK_ON_ALERT_END ||
                 settingType == TRACK_ON_EXPLOSION || settingType == TRACK_ON_DRONES ||
                 settingType == TRACK_ON_MISSILES || settingType == TRACK_ON_KABS ||
-                settingType == TRACK_ON_BALLISTIC || settingType == TRACK_ON_RECON_DRONES)) {
+                settingType == TRACK_ON_BALLISTIC || settingType == TRACK_ON_RECON_DRONES ||
+                settingType == TRACK_ON_ALERT_LOW || settingType == TRACK_CLOCK_BEEP ||
+                settingType == TRACK_CLOCK_TICK || settingType == TRACK_UA_ANTHEM)) {
                 requestPlayTestTrack(intValue);
             }
             break;
@@ -1960,7 +1962,13 @@ void JaamWeb::buildUiSchemaControlsValues(JsonDocument& doc) {
         
         switch (mapping.valueType) {
             case TYPE_INT:
-                v.add(settings->getInt(mapping.settingType));
+                // Піни buzzer/DF у пресетних режимах (JAAM 3.0/3.2/3.2R) зашиті в прошивці, а збережене
+                // значення лишається -1 (поля приховані). UI має бачити ефективні піни режиму, інакше
+                // вибір джерела звуку блокується як «піни не задані».
+                if (mapping.settingType == BUZZER_PIN) v.add(JaamHardware::getBuzzerPin());
+                else if (mapping.settingType == DF_RX_PIN) v.add(JaamHardware::getDfRxPin());
+                else if (mapping.settingType == DF_TX_PIN) v.add(JaamHardware::getDfTxPin());
+                else v.add(settings->getInt(mapping.settingType));
                 break;
             case TYPE_BOOL:
                 v.add(settings->getBool(mapping.settingType));

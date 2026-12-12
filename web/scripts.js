@@ -286,9 +286,27 @@ function updateParameter(name, value) {
         .then(r => {
             if (!r.ok) {
                 console.error('Error updating parameter:', name, value);
+            } else if (name === 'hardware') {
+                refreshModePins();
             }
         })
         .catch(e => console.error('Network error:', e));
+}
+
+// Піни buzzer/DF залежать від режиму (hardware): після його зміни підтягуємо ефективні значення з пристрою,
+// інакше джерело звуку блокується/розблоковується за застарілими значеннями прихованих полів
+function refreshModePins() {
+    fetch('/ui-schema/controls/values')
+        .then(r => r.json())
+        .then(data => {
+            for (const [name, value] of data.values) {
+                if (name !== 'buzzer_pin' && name !== 'df_rx_pin' && name !== 'df_tx_pin') continue;
+                const el = document.getElementById(name);
+                if (el) el.value = value;
+            }
+            updateAllVisibilities();
+        })
+        .catch(e => console.error('Error refreshing mode pins:', e));
 }
 
 function updateSliderValue(name, value) {
