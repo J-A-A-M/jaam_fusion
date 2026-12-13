@@ -1040,23 +1040,26 @@ void analyzeAlertChanges(const std::vector<AlertDiff>& diffs) {
 // Перевизначає слабку C-функцію arduino-esp32 (extern "C" обов'язковий): образ валідується не в initArduino(), а після першого кадру від сервера
 extern "C" bool verifyRollbackLater() { return true; }
 
-static bool otaPendingVerify = false;
-static bool otaFrameReceived = false;
+// Після першого кадру образ має пропрацювати стільки без падіння, щоб його розібрали й наступні кадри initial-пакетів (0xA3-0xA5, firmware)
+static constexpr uint32_t OTA_VERIFY_DELAY_MS = 30000;
 
-static void confirmOtaImage(const char* reason) {
+static bool otaPendingVerify = false;
+static bool otaFrameSeen = false;
+static uint32_t otaFirstFrameAt = 0;
+
+static bool confirmOtaImage(const char* reason) {
     esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
     if (err == ESP_OK) otaPendingVerify = false;
     LOG.printf("[OTA] Image marked valid (%s): %s\n", reason, esp_err_to_name(err));
+    return err == ESP_OK;
 }
 
-// Викликається в setup() після initSettings()
+// Викликається першою в setup() після LOG.begin(): чим раніше, тим менше вікно, де зникнення живлення відкотить фабричний образ
 static void initOtaRollback() {
-    // Ключ від test_mode (окремий простір, бо в storage пише /settings/restore): фабричний образ валідуємо одразу; видаляємо на кожному старті, щоб не послабити польове OTA
+    // Ключ від test_mode (окремий простір, бо в storage пише /settings/restore): фабричний образ валідуємо одразу
     Preferences prefs;
     prefs.begin("ota", false);
     bool factory = prefs.isKey("factory");
-    if (factory) prefs.remove("factory");
-    prefs.end();
 
     esp_ota_img_states_t state;
     const esp_partition_t* other = esp_ota_get_next_update_partition(NULL);
@@ -1066,13 +1069,15 @@ static void initOtaRollback() {
     }
 
     if (esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY) {
-        if (factory) {
-            confirmOtaImage("factory");
-        } else {
+        if (!(factory && confirmOtaImage("factory"))) {
             otaPendingVerify = true;
             LOG.printf("[OTA] New image pending verify, waiting for server data\n");
         }
     }
+
+    // Ключ видаляємо на кожному старті, де він є, але після валідації: зникнення живлення між ними не має лишити образ невалідованим без ключа
+    if (factory) prefs.remove("factory");
+    prefs.end();
 }
 
 void onMessageCallback(WebsocketsMessage msg) {
@@ -1105,7 +1110,10 @@ void onMessageCallback(WebsocketsMessage msg) {
         return;
     }
 
-    otaFrameReceived = true;
+    if (otaPendingVerify && !otaFrameSeen) {
+        otaFrameSeen = true;
+        otaFirstFrameAt = millis();
+    }
 
     // ітератор по пакету
     uint8_t ledCount;
@@ -3372,6 +3380,13 @@ void updateFirmware() {
 }
 
 void requestFirmwareUpdate(const char* firmwareId) {
+    // Update пише в інший слот без esp_ota_begin(), тож сам не відмовить: а там лежить попередній робочий образ, запасний для відкату
+    if (otaPendingVerify) {
+        LOG.printf("[OTA] Update refused: the running image is not validated yet\n");
+        display.showServiceMessage("Спробуйте за хвилину", "Оновлення:", 3000);
+        return;
+    }
+
     const char* versionToUse = firmwareId ? firmwareId : fwUpdate.getUpdateId();
     
     if (versionToUse == nullptr || strlen(versionToUse) == 0) {
@@ -3757,13 +3772,13 @@ void setup() {
 
     checkFreeHeap("LOG initialization");
 
+    initOtaRollback();
+
     initChipID();
     checkFreeHeap("chipID initialization");
 
     initSettings();
     checkFreeHeap("settings initialization");
-
-    initOtaRollback();
 
     fwUpdate.setDisplay(&display);
     fwUpdate.setApi(&api);
@@ -3887,8 +3902,8 @@ void loop() {
     }
 #if !defined(TEST_ANIMATION)
     websocket.poll();
-    if (otaPendingVerify && otaFrameReceived) {
-        otaFrameReceived = false;  // при помилці повтор на наступному кадрі
+    if (otaPendingVerify && otaFrameSeen && (uint32_t)(millis() - otaFirstFrameAt) >= OTA_VERIFY_DELAY_MS) {
+        otaFirstFrameAt = millis();  // при помилці повтор через OTA_VERIFY_DELAY_MS, а не на кожній ітерації
         confirmOtaImage("server data");
     }
 #endif

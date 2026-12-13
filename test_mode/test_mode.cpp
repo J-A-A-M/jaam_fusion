@@ -407,6 +407,12 @@ static void otaFail(String reason) {
     ft("OTA " + ftOta);
     ftCleanup = cleanupFactoryNvs() ? "OK" : "FAIL";
     ft("CLEANUP " + ftCleanup);
+    // The unit is rejected: a leftover key must not skip rollback for a later field OTA
+    Preferences ota;
+    if (ota.begin("ota", false)) {
+        ota.remove("factory");
+        ota.end();
+    }
 }
 
 // Wipes the station's settings (its WiFi password included) from NVS. True only when nothing is left of them.
