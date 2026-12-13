@@ -67,7 +67,7 @@ for e in firmware firmware_esp32s3 firmware_esp32c3; do echo "$e: $($NM .pio/bui
 
 **Б. Нормальний образ стає валідним**
 1. Опублікувати збірку цієї гілки без змін з `VERSION=5.1.4-b91` і оновити плату.
-2. Очікування: на старті `[OTA] New image pending verify, waiting for server data`, після підключення до сервера один раз `[OTA] Image marked valid (server data): ESP_OK`.
+2. Очікування: на старті `[OTA] New image pending verify, waiting for server data`; `[OTA] Image marked valid` не з'являється, доки не минуло 30 с (`OTA_VERIFY_DELAY_MS`) після першого кадру сервера, а після цього — рівно один раз `[OTA] Image marked valid (server data): ESP_OK`. Якщо валідація настала одразу після першого кадру, тест не пройдено.
 3. Перезавантажити плату кнопкою або з веб-інтерфейсу: версія лишається `5.1.4-b91`, рядків `[OTA]` про очікування вже немає.
 
 **В. Немає інтернету після OTA**
