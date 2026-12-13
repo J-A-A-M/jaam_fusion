@@ -334,8 +334,17 @@ void updateIdleDisplay() {
 }
 
 // ─── Updater phase ─────────────────────────────────────────────────────────────
-static void writeNvsDefaults() {
+// False when the factory marker was not written: the release would then stay PENDING_VERIFY and roll back to test_mode at the customer
+static bool writeNvsDefaults() {
     const String deviceId = buildDeviceId();
+
+    Preferences ota;
+    bool markerOk = ota.begin("ota", false) && ota.putInt("factory", 1) > 0;  // release validates its OTA image at once (no server on the factory network)
+    ota.end();
+    if (!markerOk) {
+        LOG.println("[UPDATE] NVS: ota/factory marker not written");
+        return false;
+    }
 
     Preferences prefs;
     prefs.begin("storage", false);
@@ -378,6 +387,7 @@ static void writeNvsDefaults() {
 #endif
 
     prefs.end();
+    return true;
 }
 
 static void saveUserWifi() {
@@ -402,6 +412,12 @@ static void otaFail(String reason) {
     ft("OTA " + ftOta);
     ftCleanup = cleanupFactoryNvs() ? "OK" : "FAIL";
     ft("CLEANUP " + ftCleanup);
+    // The unit is rejected: a leftover key must not skip rollback for a later field OTA
+    Preferences ota;
+    if (ota.begin("ota", false)) {
+        ota.remove("factory");
+        ota.end();
+    }
 }
 
 // Wipes the station's settings (its WiFi password included) from NVS. True only when nothing is left of them.
@@ -428,7 +444,11 @@ void startUpdating() {
     ft("TEST PASS operator");  // the operator confirmed the test by the long press
     ft("PHASE UPDATE");
     display.printMessage("UPDATE", "Writing NVS...");
-    writeNvsDefaults();
+    if (!writeNvsDefaults()) {
+        display.printMessage("UPDATE", "NVS error");
+        otaFail("nvs_factory_key");
+        return;
+    }
 
     if (cfg.ssid.length() == 0) {
         display.printMessage("UPDATE", "No WiFi config");
