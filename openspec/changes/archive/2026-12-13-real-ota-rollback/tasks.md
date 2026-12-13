@@ -142,3 +142,8 @@ for e in firmware firmware_esp32s3 firmware_esp32c3; do echo "$e: $($NM .pio/bui
 - Info: примусовий відкат повертає лише версію, що працювала до OTA; downgrade нижче неї неможливий; `esp_ota_mark_app_invalid_rollback_and_reboot` не викликається.
 - Info: нові лог-рядки секретів не містять.
 - Поза зміною (рішення власника): `update_firmware` на порту 81 без auth + `setInsecure()` + відсутність підпису образу; `restoreSettingsBackup()` пише довільні ключі в `storage` і логує їхні значення.
+
+## Вердикт code-reviewer (коміт b2a4199, перевірка запису `ota/factory` у test_mode)
+ВЕРДИКТ: МОЖНА МЕРДЖИТИ
+- critical/high/medium немає. `putInt(...) > 0` коректна (0 при збої set/commit); `end()` завжди; `otaFail()` прибирає частковий ключ; OTA не стартує без маркера; станція обробляє `FT:OTA ERROR nvs_factory_key` як довільну причину.
+- Low: записи в `storage` у test_mode не перевіряються (існувало до коміту); тесту на нову гілку немає (для test_mode немає unit-інфраструктури).
